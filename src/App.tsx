@@ -32,9 +32,10 @@ import type { BookRecord, ReaderSettings } from './types';
 import { useBackHandler } from './utils/backStack';
 import { cleanupOrphanImages, deleteStoredImage } from './utils/imageStore';
 import { isMacDesktopRuntime, useIsMobileLayout } from './utils/platform';
+import { resolveReaderTheme, useSystemTheme } from './utils/theme';
 
 const DEFAULT_SETTINGS: ReaderSettings = {
-  theme: 'light',
+  theme: 'system',
   fontSize: 15,
   lineHeight: 1.85,
   bookWidth: 580,
@@ -46,7 +47,9 @@ export default function App() {
   const desktop = isDesktop();
   const isMobile = useIsMobileLayout();
   const isMacDesktop = isMacDesktopRuntime();
+  const systemTheme = useSystemTheme();
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
+  const resolvedTheme = resolveReaderTheme(settings.theme, systemTheme);
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -111,6 +114,11 @@ export default function App() {
       if (gcTimer !== null) window.clearTimeout(gcTimer);
     };
   }, [desktop, refreshBooks, runOrphanImageCleanup]);
+
+  useEffect(() => {
+    document.documentElement.style.colorScheme =
+      resolvedTheme === 'dark' ? 'dark' : 'light';
+  }, [resolvedTheme]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -268,7 +276,7 @@ export default function App() {
 
   return (
     <div
-      className={`app-root theme-${settings.theme} ${isMacDesktop ? 'is-desktop' : ''} ${
+      className={`app-root theme-${resolvedTheme} ${isMacDesktop ? 'is-desktop' : ''} ${
         isMobile ? 'is-mobile' : ''
       }`}
     >
@@ -333,6 +341,7 @@ export default function App() {
       <SettingsPanel
         open={showSettings}
         settings={settings}
+        resolvedTheme={resolvedTheme}
         onClose={() => setShowSettings(false)}
         onChange={updateSettings}
         defaults={DEFAULT_SETTINGS}

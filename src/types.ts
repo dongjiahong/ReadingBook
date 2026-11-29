@@ -118,7 +118,8 @@ export interface SyncPeerRecord {
   lastPort: number | null;
 }
 
-export type ReaderTheme = 'light' | 'sepia' | 'dark';
+export type ResolvedReaderTheme = 'light' | 'sepia' | 'dark';
+export type ReaderTheme = 'system' | ResolvedReaderTheme;
 export type ReaderFont = 'system' | 'serif' | 'sans';
 
 export interface ReaderSettings {

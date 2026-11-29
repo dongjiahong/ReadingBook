@@ -15,19 +15,26 @@ import {
 } from 'lucide-react';
 import { listReferencedImageRefs } from '../services/db';
 import { isDesktop } from '../services/library';
-import type { ReaderFont, ReaderSettings, ReaderTheme } from '../types';
+import type {
+  ReaderFont,
+  ReaderSettings,
+  ReaderTheme,
+  ResolvedReaderTheme,
+} from '../types';
 import { cleanupOrphanImages } from '../utils/imageStore';
 import { useIsMobileLayout } from '../utils/platform';
 
 interface SettingsPanelProps {
   open: boolean;
   settings: ReaderSettings;
+  resolvedTheme: ResolvedReaderTheme;
   defaults: ReaderSettings;
   onClose: () => void;
   onChange: (patch: Partial<ReaderSettings>) => void;
 }
 
 const THEMES: { value: ReaderTheme; label: string; bg: string; fg: string }[] = [
+  { value: 'system', label: '跟随系统', bg: '#ffffff', fg: '#1f2328' },
   { value: 'light', label: '浅色', bg: '#ffffff', fg: '#1f2328' },
   { value: 'sepia', label: '护眼', bg: '#f6eedc', fg: '#3a342a' },
   { value: 'dark', label: '深色', bg: '#1b1f24', fg: '#e5eaf0' },
@@ -50,6 +57,7 @@ const FONTS: { value: ReaderFont; label: string; stack: string }[] = [
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   open: isOpen,
   settings,
+  resolvedTheme,
   defaults,
   onClose,
   onChange,
@@ -84,7 +92,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const activeFontStack =
     FONTS.find((f) => f.value === settings.fontFamily)?.stack ?? FONTS[0].stack;
   const activeThemeMeta =
-    THEMES.find((t) => t.value === settings.theme) ?? THEMES[0];
+    THEMES.find((t) => t.value === resolvedTheme) ?? THEMES[1];
 
   const stepFontSize = (delta: number) => {
     const next = Math.min(22, Math.max(13, settings.fontSize + delta));
@@ -221,6 +229,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="theme-picker-v2">
               {THEMES.map((theme) => {
                 const active = settings.theme === theme.value;
+                const isSystem = theme.value === 'system';
                 return (
                   <button
                     key={theme.value}
@@ -229,10 +238,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                     onClick={() => onChange({ theme: theme.value })}
                   >
                     <span
-                      className="theme-tile__sample"
-                      style={{ background: theme.bg, color: theme.fg }}
+                      className={`theme-tile__sample ${
+                        isSystem ? 'theme-tile__sample--system' : ''
+                      }`}
+                      style={isSystem ? undefined : { background: theme.bg, color: theme.fg }}
                     >
-                      Aa
+                      {isSystem ? (
+                        <span className="theme-tile__split-text" aria-hidden="true">
+                          <span className="theme-tile__split-light">A</span>
+                          <span className="theme-tile__split-dark">a</span>
+                        </span>
+                      ) : (
+                        'Aa'
+                      )}
                       {active && (
                         <span className="theme-tile__check">
                           <Check size={10} />
@@ -244,6 +262,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 );
               })}
             </div>
+            {settings.theme === 'system' && (
+              <p className="settings-control__hint">
+                已跟随系统外观自动切换，当前为{resolvedTheme === 'dark' ? '深色' : '浅色'}模式。
+              </p>
+            )}
           </section>
 
           {/* Typography Card */}
