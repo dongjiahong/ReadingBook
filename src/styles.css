@@ -1163,6 +1163,78 @@ body,
   padding: 0 2px;
 }
 
+.img-annotator-size-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.img-annotator-size-step {
+  padding: 3px 6px;
+}
+
+.img-annotator-size-trigger {
+  min-width: 46px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  gap: 3px;
+}
+
+.img-annotator-size-caret {
+  opacity: 0.72;
+  transition: transform 0.14s ease;
+}
+
+.img-annotator-size-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.img-annotator-size-popover {
+  position: fixed;
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 235;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(42px, 1fr));
+  gap: 4px;
+  padding: 7px;
+  border-radius: 10px;
+  background: rgba(24, 24, 27, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+.img-annotator-size-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.img-annotator-size-option:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.img-annotator-size-option.is-active {
+  background: rgba(59, 130, 246, 0.28);
+  color: #93c5fd;
+  font-weight: 600;
+}
+
 .img-annotator-selection-hint {
   font-size: 11px;
   color: #a1a1aa;

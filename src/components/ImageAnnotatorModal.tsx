@@ -3,10 +3,12 @@ import {
   Activity,
   ArrowUpRight,
   Check,
+  ChevronUp,
   Highlighter,
   Minus,
   MousePointer2,
   Pencil,
+  Plus,
   Rows3,
   Square,
   Trash2,
@@ -144,13 +146,13 @@ const PALETTE = [
   { name: '黄', value: '#eab308' },
 ];
 
-const TEXT_SIZES = [
-  { label: '小', base: 14 },
-  { label: '中', base: 20 },
-  { label: '大', base: 28 },
-  { label: '特大', base: 38 },
+const TEXT_FONT_SIZES = [
+  10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 56, 64, 72,
 ] as const;
 
+const MIN_TEXT_BASE_SIZE = 10;
+const MAX_TEXT_BASE_SIZE = 72;
+const TEXT_SIZE_STEP = 2;
 const DEFAULT_TEXT_BASE_SIZE = 20;
 
 interface ImageAnnotatorModalProps {
@@ -170,7 +172,7 @@ function getStrokeScale(width: number, height: number): number {
 }
 
 function getTextMetrics(strokeScale: number, baseSize = DEFAULT_TEXT_BASE_SIZE) {
-  const fontSize = Math.max(12, Math.round(baseSize * strokeScale));
+  const fontSize = Math.max(8, Math.round(baseSize * strokeScale));
   const lineHeight = Math.round(fontSize * 1.32);
   const font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif`;
   return { fontSize, lineHeight, font };
@@ -811,6 +813,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   const [tool, setTool] = useState<AnnotatorTool>('arrow');
   const [color, setColor] = useState<string>(PALETTE[0].value);
   const [textBaseSize, setTextBaseSize] = useState<number>(DEFAULT_TEXT_BASE_SIZE);
+  const [fontSizeMenuOpen, setFontSizeMenuOpen] = useState(false);
   const [shapes, setShapes] = useState<Shape[]>([]);
   const [undoStack, setUndoStack] = useState<Shape[][]>([]);
   const [draftShape, setDraftShape] = useState<Shape | null>(null);
@@ -917,7 +920,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       return {
         cssX: Math.min(Math.max(8, rawCssX), maxCssX),
         cssY: Math.min(Math.max(8, rawCssY), maxCssY),
-        fontSize: Math.max(11, Math.min(54, Math.round(fontSize * scaleX))),
+        fontSize: Math.max(9, Math.min(96, Math.round(fontSize * scaleX))),
       };
     },
     []
@@ -1172,7 +1175,11 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   );
 
   const handleTextSizeSelect = useCallback(
-    (nextBaseSize: number) => {
+    (rawSize: number) => {
+      const nextBaseSize = Math.max(
+        MIN_TEXT_BASE_SIZE,
+        Math.min(MAX_TEXT_BASE_SIZE, Math.round(rawSize))
+      );
       setTextBaseSize(nextBaseSize);
       if (textDraft) {
         setTextDraft((prev) => (prev ? { ...prev, fontSize: nextBaseSize } : null));
@@ -1196,6 +1203,13 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       }
     },
     [selectedId, textDraft, pushHistory]
+  );
+
+  const handleStepTextSize = useCallback(
+    (delta: number) => {
+      handleTextSizeSelect(activeTextBaseSize + delta);
+    },
+    [activeTextBaseSize, handleTextSizeSelect]
   );
 
   const handleConvertSelectedKind = useCallback(
@@ -1786,6 +1800,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   const switchTool = (nextTool: AnnotatorTool) => {
     if (textDraft) commitTextDraft();
     setFibExtDraft(null);
+    setFontSizeMenuOpen(false);
     setTool(nextTool);
   };
 
@@ -1799,6 +1814,10 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   const showTextSizeBar =
     Boolean(textDraft) || tool === 'text' || selectedShape?.kind === 'text';
+
+  useEffect(() => {
+    if (!showTextSizeBar) setFontSizeMenuOpen(false);
+  }, [showTextSizeBar]);
   const showFibExtPrompt = tool === 'fib-ext' && !selectedShape && !textDraft;
   const showContextBar =
     Boolean(selectedShape && !textDraft) || showTextSizeBar || showFibExtPrompt;
@@ -1988,6 +2007,33 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         )}
       </div>
 
+      {/* Floating numeric font-size picker popover above the bottom bar */}
+      {showTextSizeBar && fontSizeMenuOpen && (
+        <div
+          className="img-annotator-size-popover"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if (textDraft) e.preventDefault();
+          }}
+        >
+          {TEXT_FONT_SIZES.map((size) => (
+            <button
+              key={size}
+              type="button"
+              className={`img-annotator-size-option ${
+                activeTextBaseSize === size ? 'is-active' : ''
+              }`}
+              onClick={() => {
+                handleTextSizeSelect(size);
+                setFontSizeMenuOpen(false);
+              }}
+            >
+              {size}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Fixed-bottom floating contextual bar so appearing/disappearing never shifts the image */}
       {showContextBar && (
         <div
@@ -2010,18 +2056,40 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           {showTextSizeBar && (
             <>
               <span className="img-annotator-selection-label">字号</span>
-              {TEXT_SIZES.map((item) => (
+              <div className="img-annotator-size-stepper">
                 <button
-                  key={item.base}
                   type="button"
-                  className={`img-annotator-btn img-annotator-btn--compact ${
-                    activeTextBaseSize === item.base ? 'is-active' : ''
-                  }`}
-                  onClick={() => handleTextSizeSelect(item.base)}
+                  className="img-annotator-btn img-annotator-btn--compact img-annotator-size-step"
+                  title="减小字号"
+                  disabled={activeTextBaseSize <= MIN_TEXT_BASE_SIZE}
+                  onClick={() => handleStepTextSize(-TEXT_SIZE_STEP)}
                 >
-                  <span>{item.label}</span>
+                  <Minus size={12} />
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className={`img-annotator-btn img-annotator-btn--compact img-annotator-size-trigger ${
+                    fontSizeMenuOpen ? 'is-active' : ''
+                  }`}
+                  title="选择字号"
+                  onClick={() => setFontSizeMenuOpen((prev) => !prev)}
+                >
+                  <span>{activeTextBaseSize}</span>
+                  <ChevronUp
+                    size={12}
+                    className={`img-annotator-size-caret ${fontSizeMenuOpen ? 'is-open' : ''}`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  className="img-annotator-btn img-annotator-btn--compact img-annotator-size-step"
+                  title="增大字号"
+                  disabled={activeTextBaseSize >= MAX_TEXT_BASE_SIZE}
+                  onClick={() => handleStepTextSize(TEXT_SIZE_STEP)}
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
               {(selectedShape && !textDraft) || textDraft ? (
                 <span className="img-annotator-sep" />
               ) : null}
