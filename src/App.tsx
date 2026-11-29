@@ -41,6 +41,7 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   bookWidth: 580,
   fontFamily: 'system',
   cardScale: 1,
+  showAnnotatorShortcuts: true,
 };
 
 export default function App() {

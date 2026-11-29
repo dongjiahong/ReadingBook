@@ -1477,6 +1477,7 @@ export default function MobileReaderView({
       {annotatingImage && (
         <ImageAnnotatorModal
           imageUrl={annotatingImage.url}
+          defaultShowShortcuts={false}
           onCancel={closeAnnotator}
           onSave={handleSaveAnnotatedImage}
         />

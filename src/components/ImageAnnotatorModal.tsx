@@ -4,17 +4,23 @@ import {
   ArrowUpRight,
   Check,
   ChevronUp,
+  Copy,
+  Eraser,
   Highlighter,
+  Keyboard,
   Minus,
   MousePointer2,
   Pencil,
   Plus,
+  Redo2,
   Rows3,
   Square,
   Trash2,
   Type,
   Undo2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 type AnnotatorTool =
@@ -27,6 +33,8 @@ type AnnotatorTool =
   | 'fib-ext'
   | 'text';
 type ConvertibleKind = 'arrow' | 'line' | 'rect';
+type StrokeWeight = 1 | 2 | 3;
+type TextBgStyle = 'none' | 'light' | 'dark';
 
 type Shape =
   | {
@@ -37,6 +45,8 @@ type Shape =
       x2: number;
       y2: number;
       color: string;
+      strokeWidth?: StrokeWeight;
+      dashed?: boolean;
     }
   | {
       id: string;
@@ -46,6 +56,8 @@ type Shape =
       x2: number;
       y2: number;
       color: string;
+      strokeWidth?: StrokeWeight;
+      dashed?: boolean;
     }
   | {
       id: string;
@@ -55,12 +67,16 @@ type Shape =
       w: number;
       h: number;
       color: string;
+      strokeWidth?: StrokeWeight;
+      dashed?: boolean;
+      filled?: boolean;
     }
   | {
       id: string;
       kind: 'highlighter';
       points: { x: number; y: number }[];
       color: string;
+      strokeWidth?: StrokeWeight;
     }
   | {
       id: string;
@@ -70,6 +86,8 @@ type Shape =
       x2: number;
       y2: number;
       color: string;
+      strokeWidth?: StrokeWeight;
+      dashed?: boolean;
     }
   | {
       id: string;
@@ -81,6 +99,8 @@ type Shape =
       x3: number;
       y3: number;
       color: string;
+      strokeWidth?: StrokeWeight;
+      dashed?: boolean;
     }
   | {
       id: string;
@@ -91,6 +111,7 @@ type Shape =
       color: string;
       fontSize?: number;
       maxWidth?: number;
+      bgStyle?: TextBgStyle;
     };
 
 type HandleId =
@@ -129,6 +150,7 @@ interface TextDraftState {
   value: string;
   color: string;
   fontSize: number;
+  bgStyle: TextBgStyle;
   maxWidth?: number;
   initialCssWidth: number;
 }
@@ -137,13 +159,42 @@ interface FibExtDraftState {
   points: { x: number; y: number }[];
   cursor: { x: number; y: number } | null;
   color: string;
+  strokeWidth: StrokeWeight;
+  dashed: boolean;
 }
+
+interface AnnotatorPrefs {
+  color: string;
+  textBaseSize: number;
+  strokeWeight: StrokeWeight;
+  lineDashed: boolean;
+  rectFilled: boolean;
+  textBg: TextBgStyle;
+}
+
+const PREFS_STORAGE_KEY = 'readingbook.imgAnnotator.prefs.v1';
 
 const PALETTE = [
   { name: '红', value: '#ef4444' },
   { name: '绿', value: '#16a34a' },
   { name: '蓝', value: '#2563eb' },
   { name: '黄', value: '#eab308' },
+  { name: '橙', value: '#f97316' },
+  { name: '紫', value: '#9333ea' },
+  { name: '黑', value: '#18181b' },
+  { name: '白', value: '#ffffff' },
+] as const;
+
+const STROKE_WEIGHTS: { value: StrokeWeight; label: string; mult: number }[] = [
+  { value: 1, label: '细', mult: 0.65 },
+  { value: 2, label: '中', mult: 1.0 },
+  { value: 3, label: '粗', mult: 1.65 },
+];
+
+const TEXT_BG_OPTIONS: { value: TextBgStyle; label: string }[] = [
+  { value: 'none', label: '无底' },
+  { value: 'light', label: '白底' },
+  { value: 'dark', label: '黑底' },
 ];
 
 const TEXT_FONT_SIZES = [
@@ -154,9 +205,115 @@ const MIN_TEXT_BASE_SIZE = 10;
 const MAX_TEXT_BASE_SIZE = 72;
 const TEXT_SIZE_STEP = 2;
 const DEFAULT_TEXT_BASE_SIZE = 20;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 4.0;
+
+function loadAnnotatorPrefs(): AnnotatorPrefs {
+  const defaults: AnnotatorPrefs = {
+    color: PALETTE[0].value,
+    textBaseSize: DEFAULT_TEXT_BASE_SIZE,
+    strokeWeight: 2,
+    lineDashed: false,
+    rectFilled: false,
+    textBg: 'none',
+  };
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AnnotatorPrefs>;
+    const validColors = new Set<string>(PALETTE.map((p) => p.value));
+    return {
+      color: typeof parsed.color === 'string' && validColors.has(parsed.color) ? parsed.color : defaults.color,
+      textBaseSize:
+        typeof parsed.textBaseSize === 'number' && Number.isFinite(parsed.textBaseSize)
+          ? Math.max(MIN_TEXT_BASE_SIZE, Math.min(MAX_TEXT_BASE_SIZE, Math.round(parsed.textBaseSize)))
+          : defaults.textBaseSize,
+      strokeWeight: parsed.strokeWeight === 1 || parsed.strokeWeight === 2 || parsed.strokeWeight === 3 ? parsed.strokeWeight : defaults.strokeWeight,
+      lineDashed: typeof parsed.lineDashed === 'boolean' ? parsed.lineDashed : defaults.lineDashed,
+      rectFilled: typeof parsed.rectFilled === 'boolean' ? parsed.rectFilled : defaults.rectFilled,
+      textBg: parsed.textBg === 'none' || parsed.textBg === 'light' || parsed.textBg === 'dark' ? parsed.textBg : defaults.textBg,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveAnnotatorPrefs(prefs: AnnotatorPrefs): void {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getStrokeMult(weight?: StrokeWeight): number {
+  if (weight === 1) return 0.65;
+  if (weight === 3) return 1.65;
+  return 1.0;
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+const SHORTCUT_GROUPS: {
+  title: string;
+  items: { keys: string; desc: string }[];
+}[] = [
+  {
+    title: '工具切换',
+    items: [
+      { keys: 'V / 1', desc: '选择与移动' },
+      { keys: 'A / 2', desc: '箭头' },
+      { keys: 'L / 3', desc: '线段' },
+      { keys: 'R / 4', desc: '方框' },
+      { keys: 'H / 5', desc: '荧光笔' },
+      { keys: 'M / 6', desc: 'MM 等距目标' },
+      { keys: 'E / 7', desc: 'AB=CD 扩展' },
+      { keys: 'T / 8', desc: '文字标注' },
+    ],
+  },
+  {
+    title: '画布与编辑',
+    items: [
+      { keys: '滚轮', desc: '缩放画布' },
+      { keys: '空格 + 拖', desc: '平移画布' },
+      { keys: '⌘ 0', desc: '复位 100%' },
+      { keys: 'Shift', desc: '锁定水平/45°' },
+      { keys: '⌘ D', desc: '复制选中' },
+      { keys: 'Delete', desc: '删除选中' },
+      { keys: '双击文字', desc: '重新编辑' },
+    ],
+  },
+  {
+    title: '通用操作',
+    items: [
+      { keys: '⌘ Z', desc: '撤销' },
+      { keys: '⌘ ⇧ Z', desc: '重做' },
+      { keys: '⌘ S', desc: '保存标注' },
+      { keys: '?', desc: '显隐本列表' },
+      { keys: 'Esc', desc: '取消 / 退出' },
+    ],
+  },
+];
 
 interface ImageAnnotatorModalProps {
   imageUrl: string;
+  defaultShowShortcuts?: boolean;
   onCancel: () => void;
   onSave: (file: File) => Promise<void> | void;
 }
@@ -344,7 +501,7 @@ function getShapeBounds(
     };
   }
   if (shape.kind === 'highlighter') {
-    const pad = Math.max(7, 9 * strokeScale);
+    const pad = Math.max(7, 9 * strokeScale * getStrokeMult(shape.strokeWidth));
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -382,12 +539,14 @@ function getShapeBounds(
     }
   }
   const boxW = shape.maxWidth ? Math.max(shape.maxWidth, maxW) : maxW;
-  const pad = Math.max(4, 4 * strokeScale);
+  const hasBg = Boolean(shape.bgStyle && shape.bgStyle !== 'none');
+  const padX = hasBg ? Math.max(8, Math.round(fontSize * 0.36)) : Math.max(4, 4 * strokeScale);
+  const padY = hasBg ? Math.max(5, Math.round(fontSize * 0.22)) : Math.max(4, 4 * strokeScale);
   return {
-    minX: shape.x - pad,
-    minY: shape.y - pad,
-    maxX: shape.x + boxW + pad,
-    maxY: shape.y + lines.length * lineHeight + pad,
+    minX: shape.x - padX,
+    minY: shape.y - padY,
+    maxX: shape.x + boxW + padX,
+    maxY: shape.y + lines.length * lineHeight + padY,
   };
 }
 
@@ -499,13 +658,13 @@ function hitTestShape(
       distToSegment(px, py, b.maxX, b.maxY, b.minX, b.maxY) <= tol ||
       distToSegment(px, py, b.minX, b.maxY, b.minX, b.minY) <= tol;
     if (onBorder) return true;
-    if (allowRectInterior) {
+    if (allowRectInterior || shape.filled) {
       return px >= b.minX && px <= b.maxX && py >= b.minY && py <= b.maxY;
     }
     return false;
   }
   if (shape.kind === 'highlighter') {
-    const hTol = Math.max(tol, 11 * strokeScale);
+    const hTol = Math.max(tol, 11 * strokeScale * getStrokeMult(shape.strokeWidth));
     for (let i = 1; i < shape.points.length; i += 1) {
       const a = shape.points[i - 1];
       const b = shape.points[i];
@@ -587,6 +746,8 @@ function convertShapeKind(shape: Shape, targetKind: ConvertibleKind): Shape {
         x2: shape.x2,
         y2: shape.y2,
         color: shape.color,
+        strokeWidth: shape.strokeWidth,
+        dashed: shape.dashed,
       };
     }
     const minX = Math.min(shape.x1, shape.x2);
@@ -601,6 +762,8 @@ function convertShapeKind(shape: Shape, targetKind: ConvertibleKind): Shape {
       w,
       h,
       color: shape.color,
+      strokeWidth: shape.strokeWidth,
+      dashed: shape.dashed,
     };
   }
   if (shape.kind === 'rect' && (targetKind === 'arrow' || targetKind === 'line')) {
@@ -612,6 +775,8 @@ function convertShapeKind(shape: Shape, targetKind: ConvertibleKind): Shape {
       x2: shape.x + shape.w,
       y2: shape.y,
       color: shape.color,
+      strokeWidth: shape.strokeWidth,
+      dashed: shape.dashed,
     };
   }
   return shape;
@@ -623,20 +788,24 @@ function drawFibLevels(
   rightX: number,
   levels: { label: string; y: number }[],
   color: string,
-  strokeScale: number
+  strokeScale: number,
+  strokeWeight?: StrokeWeight,
+  dashed?: boolean
 ) {
-  const lineWidth = Math.max(2, 2.2 * strokeScale);
+  const mult = getStrokeMult(strokeWeight);
+  const lineWidth = Math.max(1.5, 2.2 * strokeScale * mult);
   const labelSize = Math.max(12, Math.round(14 * strokeScale));
   ctx.save();
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = lineWidth;
-  ctx.setLineDash([]);
+  ctx.setLineDash(dashed ? [8 * strokeScale, 5 * strokeScale] : []);
   ctx.font = `600 ${labelSize}px -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
 
   const labelGap = Math.max(7, 8 * strokeScale);
+  const isWhite = color.toLowerCase() === '#ffffff';
   for (const lv of levels) {
     ctx.beginPath();
     ctx.moveTo(leftX, lv.y);
@@ -644,8 +813,9 @@ function drawFibLevels(
     ctx.stroke();
 
     ctx.save();
+    ctx.setLineDash([]);
     ctx.lineWidth = Math.max(3, 3.5 * strokeScale);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.strokeStyle = isWhite ? 'rgba(24, 24, 27, 0.88)' : 'rgba(255, 255, 255, 0.92)';
     ctx.strokeText(lv.label, leftX - labelGap, lv.y);
     ctx.fillStyle = color;
     ctx.fillText(lv.label, leftX - labelGap, lv.y);
@@ -659,7 +829,11 @@ function drawShape(
   shape: Shape,
   strokeScale: number
 ): void {
-  const lineWidth = Math.max(2.5, 3 * strokeScale);
+  const mult =
+    shape.kind === 'text' ? 1 : getStrokeMult(shape.strokeWidth);
+  const lineWidth = Math.max(1.6, 3 * strokeScale * mult);
+  const dashPattern = [9 * strokeScale * Math.max(0.85, mult * 0.9), 6 * strokeScale];
+
   ctx.save();
   ctx.strokeStyle = shape.color;
   ctx.fillStyle = shape.color;
@@ -670,12 +844,15 @@ function drawShape(
   if (shape.kind === 'arrow') {
     const { x1, y1, x2, y2 } = shape;
     const angle = Math.atan2(y2 - y1, x2 - x1);
-    const headLen = Math.max(12, 16 * strokeScale);
+    const headLen = Math.max(10, 15 * strokeScale * (0.8 + mult * 0.25));
 
+    ctx.save();
+    if (shape.dashed) ctx.setLineDash(dashPattern);
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
+    ctx.restore();
 
     ctx.beginPath();
     ctx.moveTo(x2, y2);
@@ -690,21 +867,38 @@ function drawShape(
     ctx.closePath();
     ctx.fill();
   } else if (shape.kind === 'line') {
+    if (shape.dashed) ctx.setLineDash(dashPattern);
     ctx.beginPath();
     ctx.moveTo(shape.x1, shape.y1);
     ctx.lineTo(shape.x2, shape.y2);
     ctx.stroke();
   } else if (shape.kind === 'rect') {
+    if (shape.filled) {
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = shape.color;
+      ctx.fillRect(shape.x, shape.y, shape.w, shape.h);
+      ctx.restore();
+    }
+    if (shape.dashed) ctx.setLineDash(dashPattern);
     ctx.strokeRect(shape.x, shape.y, shape.w, shape.h);
   } else if (shape.kind === 'fib-mm') {
     const { leftX, rightX, levels } = getFibMmLayout(shape, strokeScale);
-    drawFibLevels(ctx, leftX, rightX, levels, shape.color, strokeScale);
+    drawFibLevels(
+      ctx,
+      leftX,
+      rightX,
+      levels,
+      shape.color,
+      strokeScale,
+      shape.strokeWidth,
+      shape.dashed
+    );
 
-    // Dashed trendline connecting P1 -> P2
     ctx.save();
     ctx.strokeStyle = shape.color;
     ctx.globalAlpha = 0.72;
-    ctx.lineWidth = Math.max(1.6, 1.8 * strokeScale);
+    ctx.lineWidth = Math.max(1.4, 1.8 * strokeScale * mult);
     ctx.setLineDash([6 * strokeScale, 5 * strokeScale]);
     ctx.beginPath();
     ctx.moveTo(shape.x1, shape.y1);
@@ -713,13 +907,21 @@ function drawShape(
     ctx.restore();
   } else if (shape.kind === 'fib-ext') {
     const { leftX, rightX, levels } = getFibExtLayout(shape, strokeScale);
-    drawFibLevels(ctx, leftX, rightX, levels, shape.color, strokeScale);
+    drawFibLevels(
+      ctx,
+      leftX,
+      rightX,
+      levels,
+      shape.color,
+      strokeScale,
+      shape.strokeWidth,
+      shape.dashed
+    );
 
-    // Dashed trendline connecting A -> B -> C
     ctx.save();
     ctx.strokeStyle = shape.color;
     ctx.globalAlpha = 0.75;
-    ctx.lineWidth = Math.max(1.8, 2 * strokeScale);
+    ctx.lineWidth = Math.max(1.5, 2 * strokeScale * mult);
     ctx.setLineDash([7 * strokeScale, 5 * strokeScale]);
     ctx.beginPath();
     ctx.moveTo(shape.x1, shape.y1);
@@ -730,7 +932,7 @@ function drawShape(
   } else if (shape.kind === 'highlighter') {
     if (shape.points.length >= 2) {
       ctx.globalAlpha = 0.32;
-      ctx.lineWidth = Math.max(14, 18 * strokeScale);
+      ctx.lineWidth = Math.max(10, 18 * strokeScale * mult);
       ctx.beginPath();
       ctx.moveTo(shape.points[0].x, shape.points[0].y);
       for (let i = 1; i < shape.points.length; i += 1) {
@@ -743,11 +945,42 @@ function drawShape(
     ctx.font = font;
     ctx.textBaseline = 'top';
     const lines = wrapTextLines(ctx, shape.text, font, fontSize, shape.maxWidth);
+    const bgStyle = shape.bgStyle ?? 'none';
+
+    if (bgStyle !== 'none') {
+      let maxW = fontSize;
+      for (const line of lines) {
+        maxW = Math.max(maxW, ctx.measureText(line).width);
+      }
+      const boxW = shape.maxWidth ? Math.max(shape.maxWidth, maxW) : maxW;
+      const padX = Math.max(8, Math.round(fontSize * 0.36));
+      const padY = Math.max(5, Math.round(fontSize * 0.22));
+      const bx = shape.x - padX;
+      const by = shape.y - padY;
+      const bw = boxW + padX * 2;
+      const bh = lines.length * lineHeight + padY * 2;
+      const radius = Math.max(6, Math.round(fontSize * 0.26));
+
+      ctx.save();
+      drawRoundedRectPath(ctx, bx, by, bw, bh, radius);
+      ctx.fillStyle =
+        bgStyle === 'dark' ? 'rgba(24, 24, 27, 0.86)' : 'rgba(255, 255, 255, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = Math.max(1, strokeScale);
+      ctx.strokeStyle =
+        bgStyle === 'dark' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.14)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const isWhite = shape.color.toLowerCase() === '#ffffff';
     lines.forEach((line, idx) => {
       const ly = shape.y + idx * lineHeight;
-      ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.18));
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.strokeText(line, shape.x, ly);
+      if (bgStyle === 'none') {
+        ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.18));
+        ctx.strokeStyle = isWhite ? 'rgba(24, 24, 27, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+        ctx.strokeText(line, shape.x, ly);
+      }
       ctx.fillStyle = shape.color;
       ctx.fillText(line, shape.x, ly);
     });
@@ -801,6 +1034,7 @@ function drawSelectionOverlay(
 
 export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   imageUrl,
+  defaultShowShortcuts = true,
   onCancel,
   onSave,
 }) => {
@@ -810,12 +1044,26 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const textSessionSeqRef = useRef(1);
 
+  const initialPrefs = useMemo(() => loadAnnotatorPrefs(), []);
+
   const [tool, setTool] = useState<AnnotatorTool>('arrow');
-  const [color, setColor] = useState<string>(PALETTE[0].value);
-  const [textBaseSize, setTextBaseSize] = useState<number>(DEFAULT_TEXT_BASE_SIZE);
+  const [color, setColor] = useState<string>(initialPrefs.color);
+  const [textBaseSize, setTextBaseSize] = useState<number>(initialPrefs.textBaseSize);
+  const [strokeWeight, setStrokeWeight] = useState<StrokeWeight>(initialPrefs.strokeWeight);
+  const [lineDashed, setLineDashed] = useState<boolean>(initialPrefs.lineDashed);
+  const [rectFilled, setRectFilled] = useState<boolean>(initialPrefs.rectFilled);
+  const [textBg, setTextBg] = useState<TextBgStyle>(initialPrefs.textBg);
   const [fontSizeMenuOpen, setFontSizeMenuOpen] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(defaultShowShortcuts);
+
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+
   const [shapes, setShapes] = useState<Shape[]>([]);
   const [undoStack, setUndoStack] = useState<Shape[][]>([]);
+  const [redoStack, setRedoStack] = useState<Shape[][]>([]);
   const [draftShape, setDraftShape] = useState<Shape | null>(null);
   const [fibExtDraft, setFibExtDraft] = useState<FibExtDraftState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -827,6 +1075,19 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   const shapesRef = useRef(shapes);
   shapesRef.current = shapes;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+
+  useEffect(() => {
+    saveAnnotatorPrefs({
+      color,
+      textBaseSize,
+      strokeWeight,
+      lineDashed,
+      rectFilled,
+      textBg,
+    });
+  }, [color, textBaseSize, strokeWeight, lineDashed, rectFilled, textBg]);
 
   const hasUnsavedChanges =
     shapes.length > 0 || Boolean(textDraft && textDraft.value.trim().length > 0);
@@ -851,19 +1112,75 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     (selectedShape?.kind === 'text'
       ? (selectedShape.fontSize ?? DEFAULT_TEXT_BASE_SIZE)
       : textBaseSize);
+  const activeTextBg: TextBgStyle =
+    textDraft?.bgStyle ??
+    (selectedShape?.kind === 'text' ? (selectedShape.bgStyle ?? 'none') : textBg);
+  const activeStrokeWeight: StrokeWeight =
+    selectedShape && selectedShape.kind !== 'text'
+      ? (selectedShape.strokeWidth ?? 2)
+      : strokeWeight;
+  const activeLineDashed: boolean =
+    selectedShape &&
+    selectedShape.kind !== 'text' &&
+    selectedShape.kind !== 'highlighter'
+      ? Boolean(selectedShape.dashed)
+      : lineDashed;
+  const activeRectFilled: boolean =
+    selectedShape?.kind === 'rect' ? Boolean(selectedShape.filled) : rectFilled;
 
   const pushHistory = useCallback((snapshot: Shape[]) => {
     setUndoStack((prev) => [...prev.slice(-49), snapshot]);
+    setRedoStack([]);
   }, []);
 
   const handleUndo = useCallback(() => {
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
+      const current = shapesRef.current;
+      setRedoStack((r) => [...r.slice(-49), current]);
       setShapes(last);
       setSelectedId((cur) => (cur && last.some((s) => s.id === cur) ? cur : null));
       return prev.slice(0, -1);
     });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      const current = shapesRef.current;
+      setUndoStack((u) => [...u.slice(-49), current]);
+      setShapes(next);
+      setSelectedId((cur) => (cur && next.some((s) => s.id === cur) ? cur : null));
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const handleClearAll = useCallback(() => {
+    const cur = shapesRef.current;
+    if (cur.length === 0 && !textDraft && !fibExtDraft) return;
+    if (cur.length > 0) {
+      pushHistory(cur);
+      setShapes([]);
+    }
+    setSelectedId(null);
+    setTextDraft(null);
+    setFibExtDraft(null);
+    setFontSizeMenuOpen(false);
+  }, [textDraft, fibExtDraft, pushHistory]);
+
+  const handleZoomBy = useCallback((factor: number) => {
+    setZoom((prev) => {
+      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((prev * factor).toFixed(2))));
+      if (next <= 1) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
   }, []);
 
   useEffect(() => {
@@ -950,7 +1267,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     }
     if (draftShape) drawShape(ctx, draftShape, strokeScale);
 
-    // Live preview for 3-point AB=CD Fib Extension while placing points
     if (fibExtDraft && fibExtDraft.points.length > 0) {
       const pts = fibExtDraft.points;
       const cur = fibExtDraft.cursor;
@@ -967,6 +1283,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
             x3: cur.x,
             y3: cur.y,
             color: fibExtDraft.color,
+            strokeWidth: fibExtDraft.strokeWidth,
+            dashed: fibExtDraft.dashed,
           },
           strokeScale
         );
@@ -974,7 +1292,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         ctx.save();
         ctx.strokeStyle = fibExtDraft.color;
         ctx.globalAlpha = 0.78;
-        ctx.lineWidth = Math.max(1.8, 2 * strokeScale);
+        ctx.lineWidth = Math.max(1.5, 2 * strokeScale * getStrokeMult(fibExtDraft.strokeWidth));
         ctx.setLineDash([7 * strokeScale, 5 * strokeScale]);
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
@@ -982,7 +1300,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         ctx.stroke();
         ctx.restore();
       }
-      // Draw placed anchor dots
       const px = Math.max(1, imgPerCss);
       ctx.save();
       for (const p of pts) {
@@ -1005,7 +1322,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   useEffect(() => {
     if (loaded) redraw();
-  }, [loaded, redraw]);
+  }, [loaded, redraw, zoom, pan]);
 
   const textSessionId = textDraft?.sessionId ?? null;
   useEffect(() => {
@@ -1029,7 +1346,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     if (!el || textSessionId === null) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
-  }, [textDraftValue, textDraftFontSize, textSessionId]);
+  }, [textDraftValue, textDraftFontSize, textSessionId, zoom]);
 
   const getCommittedTextMaxWidth = useCallback((draft: TextDraftState): number | undefined => {
     const el = textInputRef.current;
@@ -1070,6 +1387,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                   text: trimmed,
                   color: draft.color,
                   fontSize: draft.fontSize,
+                  bgStyle: draft.bgStyle,
                   ...(committedMaxWidth ? { maxWidth: committedMaxWidth } : {}),
                 }
               : s
@@ -1092,6 +1410,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
             text: trimmed,
             color: draft.color,
             fontSize: draft.fontSize,
+            bgStyle: draft.bgStyle,
             ...(committedMaxWidth ? { maxWidth: committedMaxWidth } : {}),
           },
         ],
@@ -1111,11 +1430,13 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     }
     setSelectedId(nextSelectedId);
     setTextDraft(null);
+    setFontSizeMenuOpen(false);
   }, [textDraft, applyTextDraftToShapes, pushHistory]);
 
   const openTextEditorForShape = useCallback(
     (shape: Extract<Shape, { kind: 'text' }>) => {
       const baseSize = shape.fontSize ?? DEFAULT_TEXT_BASE_SIZE;
+      const bg = shape.bgStyle ?? 'none';
       const pos = imgToStageCss(shape.x, shape.y, baseSize);
       const canvas = canvasRef.current;
       const rect = canvas?.getBoundingClientRect();
@@ -1126,6 +1447,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       textSessionSeqRef.current += 1;
       setSelectedId(shape.id);
       setTextBaseSize(baseSize);
+      setTextBg(bg);
       setTextDraft({
         sessionId: textSessionSeqRef.current,
         editingId: shape.id,
@@ -1136,6 +1458,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         value: shape.text,
         color: shape.color,
         fontSize: baseSize,
+        bgStyle: bg,
         maxWidth: shape.maxWidth,
         initialCssWidth,
       });
@@ -1150,6 +1473,20 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     pushHistory(cur);
     setShapes(cur.filter((s) => s.id !== selectedId));
     setSelectedId(null);
+  }, [selectedId, pushHistory]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!selectedId) return;
+    const cur = shapesRef.current;
+    const target = cur.find((s) => s.id === selectedId);
+    if (!target) return;
+    const canvas = canvasRef.current;
+    const strokeScale = canvas ? getStrokeScale(canvas.width, canvas.height) : 1;
+    const offset = Math.round(20 * strokeScale);
+    const cloned = translateShape({ ...target, id: nextShapeId() }, offset, offset);
+    pushHistory(cur);
+    setShapes([...cur, cloned]);
+    setSelectedId(cloned.id);
   }, [selectedId, pushHistory]);
 
   const handleColorSelect = useCallback(
@@ -1212,6 +1549,95 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     [activeTextBaseSize, handleTextSizeSelect]
   );
 
+  const handleTextBgSelect = useCallback(
+    (nextBg: TextBgStyle) => {
+      setTextBg(nextBg);
+      if (textDraft) {
+        setTextDraft((prev) => (prev ? { ...prev, bgStyle: nextBg } : null));
+        return;
+      }
+      if (selectedId) {
+        const cur = shapesRef.current;
+        const target = cur.find((s) => s.id === selectedId);
+        if (target && target.kind === 'text' && (target.bgStyle ?? 'none') !== nextBg) {
+          pushHistory(cur);
+          setShapes(
+            cur.map((s) =>
+              s.id === selectedId && s.kind === 'text' ? { ...s, bgStyle: nextBg } : s
+            )
+          );
+        }
+      }
+    },
+    [selectedId, textDraft, pushHistory]
+  );
+
+  const handleStrokeWeightSelect = useCallback(
+    (nextWeight: StrokeWeight) => {
+      setStrokeWeight(nextWeight);
+      if (fibExtDraft) {
+        setFibExtDraft((prev) => (prev ? { ...prev, strokeWidth: nextWeight } : null));
+      }
+      if (selectedId) {
+        const cur = shapesRef.current;
+        const target = cur.find((s) => s.id === selectedId);
+        if (target && target.kind !== 'text' && (target.strokeWidth ?? 2) !== nextWeight) {
+          pushHistory(cur);
+          setShapes(
+            cur.map((s) =>
+              s.id === selectedId && s.kind !== 'text' ? { ...s, strokeWidth: nextWeight } : s
+            )
+          );
+        }
+      }
+    },
+    [selectedId, fibExtDraft, pushHistory]
+  );
+
+  const handleLineDashedToggle = useCallback(() => {
+    const nextDashed = !activeLineDashed;
+    setLineDashed(nextDashed);
+    if (fibExtDraft) {
+      setFibExtDraft((prev) => (prev ? { ...prev, dashed: nextDashed } : null));
+    }
+    if (selectedId) {
+      const cur = shapesRef.current;
+      const target = cur.find((s) => s.id === selectedId);
+      if (
+        target &&
+        target.kind !== 'text' &&
+        target.kind !== 'highlighter' &&
+        Boolean(target.dashed) !== nextDashed
+      ) {
+        pushHistory(cur);
+        setShapes(
+          cur.map((s) =>
+            s.id === selectedId && s.kind !== 'text' && s.kind !== 'highlighter'
+              ? { ...s, dashed: nextDashed }
+              : s
+          )
+        );
+      }
+    }
+  }, [activeLineDashed, selectedId, fibExtDraft, pushHistory]);
+
+  const handleRectFilledToggle = useCallback(() => {
+    const nextFilled = !activeRectFilled;
+    setRectFilled(nextFilled);
+    if (selectedId) {
+      const cur = shapesRef.current;
+      const target = cur.find((s) => s.id === selectedId);
+      if (target && target.kind === 'rect' && Boolean(target.filled) !== nextFilled) {
+        pushHistory(cur);
+        setShapes(
+          cur.map((s) =>
+            s.id === selectedId && s.kind === 'rect' ? { ...s, filled: nextFilled } : s
+          )
+        );
+      }
+    }
+  }, [activeRectFilled, selectedId, pushHistory]);
+
   const handleConvertSelectedKind = useCallback(
     (targetKind: ConvertibleKind) => {
       if (!selectedId) return;
@@ -1225,6 +1651,57 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     [selectedId, pushHistory]
   );
 
+  const handleSave = useCallback(async () => {
+    if (saving) return;
+    const img = imgRef.current;
+    if (!img) return;
+
+    let finalShapes = shapesRef.current;
+    if (textDraft) {
+      const { nextShapes } = applyTextDraftToShapes(textDraft, finalShapes);
+      finalShapes = nextShapes;
+      setShapes(finalShapes);
+      setTextDraft(null);
+    }
+    setFibExtDraft(null);
+    setFontSizeMenuOpen(false);
+
+    setSaving(true);
+    try {
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = img.naturalWidth;
+      exportCanvas.height = img.naturalHeight;
+      const ctx = exportCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0);
+      const strokeScale = getStrokeScale(exportCanvas.width, exportCanvas.height);
+      for (const s of finalShapes) {
+        drawShape(ctx, s, strokeScale);
+      }
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        exportCanvas.toBlob(resolve, 'image/png')
+      );
+      if (!blob) return;
+      const file = new File([blob], `annotated-${Date.now()}.png`, {
+        type: 'image/png',
+      });
+      await onSave(file);
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, textDraft, applyTextDraftToShapes, onSave]);
+
+  const switchTool = useCallback(
+    (nextTool: AnnotatorTool) => {
+      if (textDraft) commitTextDraft();
+      setFibExtDraft(null);
+      setFontSizeMenuOpen(false);
+      setTool(nextTool);
+    },
+    [textDraft, commitTextDraft]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (confirmDiscard) {
@@ -1234,38 +1711,136 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         }
         return;
       }
+
+      const mod = e.metaKey || e.ctrlKey;
+      const lower = e.key.toLowerCase();
+
+      if (mod && lower === 's') {
+        e.preventDefault();
+        void handleSave();
+        return;
+      }
+
       if (textDraft) return;
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setSpaceHeld(true);
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (fibExtDraft) setFibExtDraft(null);
+        if (fontSizeMenuOpen) setFontSizeMenuOpen(false);
+        else if (fibExtDraft) setFibExtDraft(null);
         else if (selectedId) setSelectedId(null);
         else requestClose();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      } else if (mod && lower === 'z' && e.shiftKey) {
+        e.preventDefault();
+        handleRedo();
+      } else if (mod && lower === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (mod && lower === 'z') {
         e.preventDefault();
         handleUndo();
+      } else if (mod && lower === 'd' && selectedId) {
+        e.preventDefault();
+        handleDuplicateSelected();
+      } else if (mod && e.key === '0') {
+        e.preventDefault();
+        handleResetZoom();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
         handleDeleteSelected();
       } else if (e.key === 'Enter' && selectedShape?.kind === 'text') {
         e.preventDefault();
         openTextEditorForShape(selectedShape);
-      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v') {
-        setFibExtDraft(null);
-        setTool('select');
+      } else if (!mod && !e.altKey && (e.key === '?' || e.key === '？')) {
+        e.preventDefault();
+        setShowShortcuts((prev) => !prev);
+      } else if (!mod && !e.altKey) {
+        const toolMap: Record<string, AnnotatorTool> = {
+          v: 'select',
+          '1': 'select',
+          a: 'arrow',
+          '2': 'arrow',
+          l: 'line',
+          '3': 'line',
+          r: 'rect',
+          '4': 'rect',
+          h: 'highlighter',
+          '5': 'highlighter',
+          m: 'fib-mm',
+          '6': 'fib-mm',
+          e: 'fib-ext',
+          '7': 'fib-ext',
+          t: 'text',
+          '8': 'text',
+        };
+        const mapped = toolMap[lower];
+        if (mapped) {
+          e.preventDefault();
+          switchTool(mapped);
+        }
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setSpaceHeld(false);
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     confirmDiscard,
     requestClose,
     textDraft,
+    fontSizeMenuOpen,
     fibExtDraft,
     selectedId,
     selectedShape,
     handleUndo,
+    handleRedo,
+    handleDuplicateSelected,
     handleDeleteSelected,
+    handleResetZoom,
+    handleSave,
     openTextEditorForShape,
+    switchTool,
   ]);
+
+  const startPanStage = (startClientX: number, startClientY: number) => {
+    const startPan = panRef.current;
+    setIsPanning(true);
+    const handleMove = (moveEvt: PointerEvent) => {
+      setPan({
+        x: startPan.x + (moveEvt.clientX - startClientX),
+        y: startPan.y + (moveEvt.clientY - startClientY),
+      });
+    };
+    const handleUp = () => {
+      setIsPanning(false);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (textDraft) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    handleZoomBy(factor);
+  };
 
   const startDragHandle = (
     shape: Shape,
@@ -1411,6 +1986,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType !== 'mouse') return;
+    if (spaceHeld || isPanning) return;
     const canvas = canvasRef.current;
     if (!canvas || textDraft) {
       if (hoverCursor) setHoverCursor(null);
@@ -1466,7 +2042,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas || fibExtDraft) return;
+    if (!canvas || fibExtDraft || spaceHeld) return;
     const pt = toImageCoords(e.clientX, e.clientY);
     if (!pt) return;
     const ctx = canvas.getContext('2d');
@@ -1479,6 +2055,14 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (fontSizeMenuOpen) {
+      setFontSizeMenuOpen(false);
+    }
+    if (e.pointerType === 'mouse' && (e.button === 1 || (e.button === 0 && spaceHeld))) {
+      e.preventDefault();
+      startPanStage(e.clientX, e.clientY);
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (textDraft) {
       e.preventDefault();
@@ -1498,7 +2082,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     );
     const hitTol = (isTouch ? 16 : 8) * pt.imgPerCss;
 
-    // 3-point AB=CD Fib Extension placement
     if (tool === 'fib-ext' && !fibExtDraft && selectedShape) {
       const hitHandle = hitTestHandle(
         ctx,
@@ -1520,7 +2103,13 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       const p = { x: pt.imgX, y: pt.imgY };
       if (!fibExtDraft) {
         setSelectedId(null);
-        setFibExtDraft({ points: [p], cursor: p, color });
+        setFibExtDraft({
+          points: [p],
+          cursor: p,
+          color,
+          strokeWidth: strokeWeight,
+          dashed: lineDashed,
+        });
         return;
       }
       if (fibExtDraft.points.length === 1) {
@@ -1531,7 +2120,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         });
         return;
       }
-      // 3rd point placed -> finalize AB=CD Fib Extension
       const [p1, p2] = fibExtDraft.points;
       const newId = nextShapeId();
       const created: Shape = {
@@ -1544,6 +2132,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         x3: p.x,
         y3: p.y,
         color: fibExtDraft.color,
+        strokeWidth: fibExtDraft.strokeWidth,
+        dashed: fibExtDraft.dashed,
       };
       const cur = shapesRef.current;
       pushHistory(cur);
@@ -1553,7 +2143,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       return;
     }
 
-    // Always allow dragging a handle of the currently selected shape
     if (selectedShape) {
       const hitHandle = hitTestHandle(
         ctx,
@@ -1578,6 +2167,15 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         setColor(hit.color);
         if (hit.kind === 'text') {
           setTextBaseSize(hit.fontSize ?? DEFAULT_TEXT_BASE_SIZE);
+          setTextBg(hit.bgStyle ?? 'none');
+        } else {
+          setStrokeWeight(hit.strokeWidth ?? 2);
+          if (hit.kind !== 'highlighter') {
+            setLineDashed(Boolean(hit.dashed));
+          }
+          if (hit.kind === 'rect') {
+            setRectFilled(Boolean(hit.filled));
+          }
         }
         startDragMoveShape(hit, pt.imgX, pt.imgY);
       } else {
@@ -1606,6 +2204,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         value: '',
         color,
         fontSize: textBaseSize,
+        bgStyle: textBg,
         initialCssWidth: 200,
       });
       return;
@@ -1616,6 +2215,9 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     const startY = pt.imgY;
     const strokePoints: { x: number; y: number }[] = [{ x: startX, y: startY }];
     const drawColor = color;
+    const drawWeight = strokeWeight;
+    const drawDashed = lineDashed;
+    const drawFilled = rectFilled;
     const draftId = nextShapeId();
 
     const handleMove = (moveEvt: PointerEvent) => {
@@ -1631,6 +2233,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           x2: snapped.x,
           y2: snapped.y,
           color: drawColor,
+          strokeWidth: drawWeight,
+          dashed: drawDashed,
         });
       } else if (tool === 'line') {
         const snapped = snapEndpoint(startX, startY, cur.imgX, cur.imgY, moveEvt.shiftKey);
@@ -1642,6 +2246,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           x2: snapped.x,
           y2: snapped.y,
           color: drawColor,
+          strokeWidth: drawWeight,
+          dashed: drawDashed,
         });
       } else if (tool === 'fib-mm') {
         setDraftShape({
@@ -1652,6 +2258,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           x2: cur.imgX,
           y2: cur.imgY,
           color: drawColor,
+          strokeWidth: drawWeight,
+          dashed: drawDashed,
         });
       } else if (tool === 'highlighter') {
         const last = strokePoints[strokePoints.length - 1];
@@ -1662,6 +2270,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
             kind: 'highlighter',
             points: [...strokePoints],
             color: drawColor,
+            strokeWidth: drawWeight,
           });
         }
       } else {
@@ -1673,6 +2282,9 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           w: Math.abs(cur.imgX - startX),
           h: Math.abs(cur.imgY - startY),
           color: drawColor,
+          strokeWidth: drawWeight,
+          dashed: drawDashed,
+          filled: drawFilled,
         });
       }
     };
@@ -1693,6 +2305,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
             kind: 'highlighter',
             points: [...strokePoints],
             color: drawColor,
+            strokeWidth: drawWeight,
           };
         }
       } else {
@@ -1708,6 +2321,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
               x2: snapped.x,
               y2: snapped.y,
               color: drawColor,
+              strokeWidth: drawWeight,
+              dashed: drawDashed,
             };
           } else if (tool === 'line') {
             const snapped = snapEndpoint(startX, startY, end.imgX, end.imgY, upEvt.shiftKey);
@@ -1719,6 +2334,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
               x2: snapped.x,
               y2: snapped.y,
               color: drawColor,
+              strokeWidth: drawWeight,
+              dashed: drawDashed,
             };
           } else if (tool === 'fib-mm') {
             created = {
@@ -1729,6 +2346,8 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
               x2: end.imgX,
               y2: end.imgY,
               color: drawColor,
+              strokeWidth: drawWeight,
+              dashed: drawDashed,
             };
           } else {
             created = {
@@ -1739,6 +2358,9 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
               w: Math.abs(end.imgX - startX),
               h: Math.abs(end.imgY - startY),
               color: drawColor,
+              strokeWidth: drawWeight,
+              dashed: drawDashed,
+              filled: drawFilled,
             };
           }
         }
@@ -1757,77 +2379,54 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     window.addEventListener('pointercancel', handleUp);
   };
 
-  const handleSave = async () => {
-    if (saving) return;
-    const img = imgRef.current;
-    if (!img) return;
+  const canvasCursor = isPanning
+    ? 'grabbing'
+    : spaceHeld
+      ? 'grab'
+      : hoverCursor ??
+        (tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair');
 
-    let finalShapes = shapesRef.current;
-    if (textDraft) {
-      const { nextShapes } = applyTextDraftToShapes(textDraft, finalShapes);
-      finalShapes = nextShapes;
-      setShapes(finalShapes);
-      setTextDraft(null);
-    }
-    setFibExtDraft(null);
-
-    setSaving(true);
-    try {
-      const exportCanvas = document.createElement('canvas');
-      exportCanvas.width = img.naturalWidth;
-      exportCanvas.height = img.naturalHeight;
-      const ctx = exportCanvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0);
-      const strokeScale = getStrokeScale(exportCanvas.width, exportCanvas.height);
-      for (const s of finalShapes) {
-        drawShape(ctx, s, strokeScale);
-      }
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        exportCanvas.toBlob(resolve, 'image/png')
-      );
-      if (!blob) return;
-      const file = new File([blob], `annotated-${Date.now()}.png`, {
-        type: 'image/png',
-      });
-      await onSave(file);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const switchTool = (nextTool: AnnotatorTool) => {
-    if (textDraft) commitTextDraft();
-    setFibExtDraft(null);
-    setFontSizeMenuOpen(false);
-    setTool(nextTool);
-  };
-
-  const canvasCursor =
-    hoverCursor ??
-    (tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair');
-
-  const textInputFontSize = textDraft
-    ? imgToStageCss(textDraft.imgX, textDraft.imgY, textDraft.fontSize).fontSize
-    : 15;
+  const textInputPos = textDraft
+    ? imgToStageCss(textDraft.imgX, textDraft.imgY, textDraft.fontSize)
+    : null;
+  const textInputFontSize = textInputPos?.fontSize ?? 15;
 
   const showTextSizeBar =
     Boolean(textDraft) || tool === 'text' || selectedShape?.kind === 'text';
 
+  const showStrokeBar =
+    !textDraft &&
+    (selectedShape
+      ? selectedShape.kind !== 'text'
+      : tool !== 'select' && tool !== 'text');
+
+  const showDashToggle =
+    !textDraft &&
+    (selectedShape
+      ? selectedShape.kind !== 'text' && selectedShape.kind !== 'highlighter'
+      : tool !== 'select' && tool !== 'text' && tool !== 'highlighter');
+
+  const showRectFillToggle =
+    !textDraft && (selectedShape ? selectedShape.kind === 'rect' : tool === 'rect');
+
   useEffect(() => {
     if (!showTextSizeBar) setFontSizeMenuOpen(false);
   }, [showTextSizeBar]);
+
   const showFibExtPrompt = tool === 'fib-ext' && !selectedShape && !textDraft;
   const showContextBar =
-    Boolean(selectedShape && !textDraft) || showTextSizeBar || showFibExtPrompt;
+    Boolean(selectedShape && !textDraft) ||
+    showTextSizeBar ||
+    showStrokeBar ||
+    showFibExtPrompt;
 
   return (
     <div
       className="img-annotator-backdrop"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
-          if (textDraft) commitTextDraft();
+          if (fontSizeMenuOpen) setFontSizeMenuOpen(false);
+          else if (textDraft) commitTextDraft();
           else if (fibExtDraft) setFibExtDraft(null);
           else requestClose();
         }
@@ -1843,7 +2442,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'select' ? 'is-active' : ''}`}
-          title="选择并移动、调整形状或换色 (V)"
+          title="选择并移动、调整形状或换色 (V / 1)"
           onClick={() => switchTool('select')}
         >
           <MousePointer2 size={14} />
@@ -1852,7 +2451,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'arrow' ? 'is-active' : ''}`}
-          title="画箭头（按住 Shift 锁定水平/垂直/45°）"
+          title="画箭头 (A / 2，按住 Shift 锁定角度)"
           onClick={() => switchTool('arrow')}
         >
           <ArrowUpRight size={15} />
@@ -1861,7 +2460,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'line' ? 'is-active' : ''}`}
-          title="画线段（按住 Shift 锁定水平/垂直/45°）"
+          title="画线段 (L / 3，按住 Shift 锁定角度)"
           onClick={() => switchTool('line')}
         >
           <Minus size={15} />
@@ -1870,7 +2469,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'rect' ? 'is-active' : ''}`}
-          title="画矩形框"
+          title="画矩形框 (R / 4)"
           onClick={() => switchTool('rect')}
         >
           <Square size={14} />
@@ -1879,7 +2478,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'highlighter' ? 'is-active' : ''}`}
-          title="半透明荧光笔（标出关键 K 线区间）"
+          title="半透明荧光笔 (H / 5)"
           onClick={() => switchTool('highlighter')}
         >
           <Highlighter size={14} />
@@ -1888,7 +2487,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'fib-mm' ? 'is-active' : ''}`}
-          title="斐波那契等距目标 MM（1 / 0 / -1，拖拽两点画出一倍投射）"
+          title="斐波那契等距目标 MM (M / 6)"
           onClick={() => switchTool('fib-mm')}
         >
           <Rows3 size={14} />
@@ -1897,7 +2496,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'fib-ext' ? 'is-active' : ''}`}
-          title="斐波那契扩展 AB=CD（0 / 1，依次点击 A、B、C 三点）"
+          title="斐波那契扩展 AB=CD (E / 7)"
           onClick={() => switchTool('fib-ext')}
         >
           <Activity size={14} />
@@ -1906,7 +2505,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className={`img-annotator-btn ${tool === 'text' ? 'is-active' : ''}`}
-          title="添加或点击修改文字标注"
+          title="添加或点击修改文字标注 (T / 8)"
           onClick={() => switchTool('text')}
         >
           <Type size={14} />
@@ -1920,7 +2519,9 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
             <button
               key={swatch.value}
               type="button"
-              className={`img-annotator-swatch ${activeColor === swatch.value ? 'is-active' : ''}`}
+              className={`img-annotator-swatch ${
+                activeColor === swatch.value ? 'is-active' : ''
+              } ${swatch.value === '#18181b' ? 'is-dark-swatch' : ''}`}
               style={{ background: swatch.value }}
               title={selectedShape || textDraft ? `将选中标注改为${swatch.name}色` : swatch.name}
               onClick={() => handleColorSelect(swatch.value)}
@@ -1930,15 +2531,79 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
         <span className="img-annotator-sep" />
 
+        <div className="img-annotator-zoom-group">
+          <button
+            type="button"
+            className="img-annotator-btn img-annotator-btn--icon"
+            title="缩小画布（滚轮向下）"
+            disabled={zoom <= MIN_ZOOM}
+            onClick={() => handleZoomBy(1 / 1.2)}
+          >
+            <ZoomOut size={14} />
+          </button>
+          <button
+            type="button"
+            className="img-annotator-btn img-annotator-zoom-val"
+            title="点击复位 100% (⌘0)，按住空格可拖动画布"
+            onClick={handleResetZoom}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="img-annotator-btn img-annotator-btn--icon"
+            title="放大画布（滚轮向上）"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={() => handleZoomBy(1.2)}
+          >
+            <ZoomIn size={14} />
+          </button>
+        </div>
+
+        <span className="img-annotator-sep" />
+
         <button
           type="button"
-          className="img-annotator-btn"
+          className="img-annotator-btn img-annotator-btn--icon"
           title="撤销上一步 (⌘Z)"
           disabled={undoStack.length === 0}
           onClick={handleUndo}
         >
           <Undo2 size={14} />
         </button>
+
+        <button
+          type="button"
+          className="img-annotator-btn img-annotator-btn--icon"
+          title="重做 (⌘⇧Z)"
+          disabled={redoStack.length === 0}
+          onClick={handleRedo}
+        >
+          <Redo2 size={14} />
+        </button>
+
+        <button
+          type="button"
+          className="img-annotator-btn img-annotator-btn--icon"
+          title="清空全部标注（可撤销）"
+          disabled={shapes.length === 0 && !textDraft && !fibExtDraft}
+          onClick={handleClearAll}
+        >
+          <Eraser size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`img-annotator-btn img-annotator-btn--icon img-annotator-shortcuts-toggle ${
+            showShortcuts ? 'is-active' : ''
+          }`}
+          title="显示 / 隐藏快捷键说明 (?)"
+          onClick={() => setShowShortcuts((prev) => !prev)}
+        >
+          <Keyboard size={14} />
+        </button>
+
+        <span className="img-annotator-sep" />
 
         <button
           type="button"
@@ -1953,6 +2618,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         <button
           type="button"
           className="img-annotator-btn img-annotator-btn--primary"
+          title="保存标注 (⌘S)"
           disabled={saving || !loaded}
           onClick={() => void handleSave()}
         >
@@ -1965,22 +2631,38 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         ref={stageRef}
         className="img-annotator-stage"
         onMouseDown={(e) => e.stopPropagation()}
+        onWheel={handleStageWheel}
       >
-        <canvas
-          ref={canvasRef}
-          className="img-annotator-canvas"
-          style={{ cursor: canvasCursor, touchAction: 'none' }}
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onDoubleClick={handleCanvasDoubleClick}
-        />
-        {textDraft && (
+        <div
+          className="img-annotator-viewport"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            className="img-annotator-canvas"
+            style={{ cursor: canvasCursor, touchAction: 'none' }}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onDoubleClick={handleCanvasDoubleClick}
+          />
+        </div>
+        {textDraft && textInputPos && (
           <textarea
             ref={textInputRef}
-            className="img-annotator-text-input"
+            className={`img-annotator-text-input ${
+              textDraft.bgStyle === 'light'
+                ? 'is-bg-light'
+                : textDraft.bgStyle === 'dark'
+                  ? 'is-bg-dark'
+                  : textDraft.color.toLowerCase() === '#ffffff'
+                    ? 'is-light-text'
+                    : ''
+            }`}
             style={{
-              left: `${textDraft.cssX}px`,
-              top: `${textDraft.cssY}px`,
+              left: `${textInputPos.cssX}px`,
+              top: `${textInputPos.cssY}px`,
               width: `${textDraft.initialCssWidth}px`,
               color: textDraft.color,
               fontSize: `${textInputFontSize}px`,
@@ -2000,14 +2682,53 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                 commitTextDraft();
               } else if (e.key === 'Escape') {
                 e.preventDefault();
-                setTextDraft(null);
+                if (fontSizeMenuOpen) setFontSizeMenuOpen(false);
+                else setTextDraft(null);
               }
             }}
           />
         )}
       </div>
 
-      {/* Floating numeric font-size picker popover above the bottom bar */}
+      {showShortcuts && (
+        <aside
+          className="img-annotator-shortcuts"
+          aria-label="快捷键说明"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if (textDraft) e.preventDefault();
+          }}
+        >
+          <div className="img-annotator-shortcuts__header">
+            <span className="img-annotator-shortcuts__title">
+              <Keyboard size={13} />
+              <span>快捷键</span>
+            </span>
+            <button
+              type="button"
+              className="img-annotator-shortcuts__close"
+              title="收起（可在阅读设置中关闭默认显示）"
+              onClick={() => setShowShortcuts(false)}
+            >
+              <X size={12} />
+            </button>
+          </div>
+          <div className="img-annotator-shortcuts__body">
+            {SHORTCUT_GROUPS.map((group) => (
+              <div key={group.title} className="img-annotator-shortcuts__group">
+                <div className="img-annotator-shortcuts__group-title">{group.title}</div>
+                {group.items.map((item) => (
+                  <div key={item.keys} className="img-annotator-shortcuts__row">
+                    <span className="img-annotator-shortcuts__desc">{item.desc}</span>
+                    <kbd className="img-annotator-shortcuts__kbd">{item.keys}</kbd>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+
       {showTextSizeBar && fontSizeMenuOpen && (
         <div
           className="img-annotator-size-popover"
@@ -2034,7 +2755,6 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         </div>
       )}
 
-      {/* Fixed-bottom floating contextual bar so appearing/disappearing never shifts the image */}
       {showContextBar && (
         <div
           className="img-annotator-selection-bar"
@@ -2044,13 +2764,61 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           }}
         >
           {showFibExtPrompt && (
-            <span className="img-annotator-selection-hint">
-              {!fibExtDraft
-                ? 'AB=CD 扩展：依次点击第 1 点 (A)、第 2 点 (B)、第 3 点 (C)'
-                : fibExtDraft.points.length === 1
-                  ? '已定 A 点，请点击确定第 2 点 (B)（Esc 取消）'
-                  : '已定 A、B 点，请点击确定回调点 (C) 完成投射（Esc 取消）'}
-            </span>
+            <>
+              <span className="img-annotator-selection-hint">
+                {!fibExtDraft
+                  ? 'AB=CD：依次点击 A、B、C 三点'
+                  : fibExtDraft.points.length === 1
+                    ? '已定 A 点，请点击 B 点'
+                    : '已定 A、B 点，请点击 C 点完成投射'}
+              </span>
+              <span className="img-annotator-sep" />
+            </>
+          )}
+
+          {showStrokeBar && (
+            <>
+              <span className="img-annotator-selection-label">线宽</span>
+              <div className="img-annotator-pill-group">
+                {STROKE_WEIGHTS.map((w) => (
+                  <button
+                    key={w.value}
+                    type="button"
+                    className={`img-annotator-btn img-annotator-btn--compact ${
+                      activeStrokeWeight === w.value ? 'is-active' : ''
+                    }`}
+                    onClick={() => handleStrokeWeightSelect(w.value)}
+                  >
+                    <span>{w.label}</span>
+                  </button>
+                ))}
+              </div>
+              {showDashToggle && (
+                <button
+                  type="button"
+                  className={`img-annotator-btn img-annotator-btn--compact ${
+                    activeLineDashed ? 'is-active' : ''
+                  }`}
+                  title="切换实线 / 虚线"
+                  onClick={handleLineDashedToggle}
+                >
+                  <span>虚线</span>
+                </button>
+              )}
+              {showRectFillToggle && (
+                <button
+                  type="button"
+                  className={`img-annotator-btn img-annotator-btn--compact ${
+                    activeRectFilled ? 'is-active' : ''
+                  }`}
+                  title="切换方框半透明填充"
+                  onClick={handleRectFilledToggle}
+                >
+                  <span>填充</span>
+                </button>
+              )}
+              {selectedShape && <span className="img-annotator-sep" />}
+            </>
           )}
 
           {showTextSizeBar && (
@@ -2090,6 +2858,24 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                   <Plus size={12} />
                 </button>
               </div>
+
+              <span className="img-annotator-sep" />
+              <span className="img-annotator-selection-label">底色</span>
+              <div className="img-annotator-pill-group">
+                {TEXT_BG_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`img-annotator-btn img-annotator-btn--compact ${
+                      activeTextBg === opt.value ? 'is-active' : ''
+                    }`}
+                    onClick={() => handleTextBgSelect(opt.value)}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+
               {(selectedShape && !textDraft) || textDraft ? (
                 <span className="img-annotator-sep" />
               ) : null}
@@ -2097,9 +2883,20 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
           )}
 
           {textDraft && (
-            <span className="img-annotator-selection-hint">
-              Enter 换行 · 拖右下角拉宽折行 · ⌘+Enter 或点空白确认
-            </span>
+            <>
+              <button
+                type="button"
+                className="img-annotator-btn img-annotator-btn--compact img-annotator-btn--primary"
+                title="完成文字输入 (⌘+Enter)"
+                onClick={commitTextDraft}
+              >
+                <Check size={12} />
+                <span>完成</span>
+              </button>
+              <span className="img-annotator-selection-hint">
+                Enter 换行 · ⌘+Enter 确认
+              </span>
+            </>
           )}
 
           {selectedShape && !textDraft && (
@@ -2108,7 +2905,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                 selectedShape.kind === 'line' ||
                 selectedShape.kind === 'rect') && (
                 <>
-                  <span className="img-annotator-selection-label">更换形状</span>
+                  <span className="img-annotator-selection-label">形状</span>
                   <button
                     type="button"
                     className={`img-annotator-btn img-annotator-btn--compact ${
@@ -2151,23 +2948,21 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                     onClick={() => openTextEditorForShape(selectedShape)}
                   >
                     <Pencil size={12} />
-                    <span>编辑文字</span>
+                    <span>编辑</span>
                   </button>
                   <span className="img-annotator-sep" />
                 </>
               )}
 
-              <span className="img-annotator-selection-hint">
-                {selectedShape.kind === 'text'
-                  ? '拖动移动 · 拖左右边界折行 · 双击改字'
-                  : selectedShape.kind === 'fib-ext'
-                    ? '拖动 A/B/C 三点调整 · 拖动移动 · 点上方色块换色'
-                    : selectedShape.kind === 'fib-mm'
-                      ? '拖动 1/0 两点调整 · 拖动移动 · 点上方色块换色'
-                      : '拖动端点/角点调整 · 拖动移动 · 点上方色块换色'}
-              </span>
-
-              <span className="img-annotator-sep" />
+              <button
+                type="button"
+                className="img-annotator-btn img-annotator-btn--compact"
+                title="复制选中标注 (⌘D)"
+                onClick={handleDuplicateSelected}
+              >
+                <Copy size={12} />
+                <span>复制</span>
+              </button>
 
               <button
                 type="button"

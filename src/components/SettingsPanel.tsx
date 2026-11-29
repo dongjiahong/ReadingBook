@@ -381,6 +381,36 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             )}
           </section>
 
+          {/* Image Annotator Settings (Desktop only) */}
+          {!isMobile && (
+            <section className="settings-card">
+              <div className="settings-card__title">图片标注</div>
+              <div className="sync-auto-row">
+                <div className="sync-auto-row__text">
+                  <div className="sync-auto-row__title">默认显示快捷键说明</div>
+                  <div className="sync-auto-row__desc">
+                    打开图片标注时在右侧悬浮显示快捷键列表，也可随时点工具栏按钮或按 ? 切换。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.showAnnotatorShortcuts !== false}
+                  className={`sync-switch ${
+                    settings.showAnnotatorShortcuts !== false ? 'is-on' : ''
+                  }`}
+                  onClick={() =>
+                    onChange({
+                      showAnnotatorShortcuts: settings.showAnnotatorShortcuts === false,
+                    })
+                  }
+                >
+                  <span className="sync-switch__thumb" />
+                </button>
+              </div>
+            </section>
+          )}
+
           {/* Data Backup Card (Desktop only; mobile uses WiFi LAN Sync) */}
           {isDesktop() && !isMobile && (
             <section className="settings-card">

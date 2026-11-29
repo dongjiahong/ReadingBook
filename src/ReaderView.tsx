@@ -3203,6 +3203,7 @@ export default function ReaderView({
       {annotatingImage && (
         <ImageAnnotatorModal
           imageUrl={annotatingImage.url}
+          defaultShowShortcuts={settings.showAnnotatorShortcuts !== false}
           onCancel={handleCloseAnnotator}
           onSave={handleSaveAnnotatedImage}
         />

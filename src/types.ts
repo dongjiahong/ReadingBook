@@ -130,6 +130,8 @@ export interface ReaderSettings {
   fontFamily: ReaderFont;
   /** 右侧批注卡片锚点原地缩放比例（0.5 ~ 1.2，默认 1）。 */
   cardScale?: number;
+  /** 打开图片标注时是否默认在侧边显示快捷键说明列表。 */
+  showAnnotatorShortcuts?: boolean;
 }
 
 export interface BookAnnotations {
