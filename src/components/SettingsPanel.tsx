@@ -381,6 +381,34 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             )}
           </section>
 
+          {/* Reading Experience Card (Desktop & Mobile) */}
+          <section className="settings-card">
+            <div className="settings-card__title">阅读辅助</div>
+            <div className="sync-auto-row">
+              <div className="sync-auto-row__text">
+                <div className="sync-auto-row__title">悬浮显示当前章节标题</div>
+                <div className="sync-auto-row__desc">
+                  阅读时在顶部悬浮显示当前所在章节的目录标题，随翻页自动切换。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.showFloatingTocTitle !== false}
+                className={`sync-switch ${
+                  settings.showFloatingTocTitle !== false ? 'is-on' : ''
+                }`}
+                onClick={() =>
+                  onChange({
+                    showFloatingTocTitle: settings.showFloatingTocTitle === false,
+                  })
+                }
+              >
+                <span className="sync-switch__thumb" />
+              </button>
+            </div>
+          </section>
+
           {/* Image Annotator Settings (Desktop only) */}
           {!isMobile && (
             <section className="settings-card">

@@ -133,6 +133,12 @@
   z-index: 15;
 }
 
+.floating-chapter-pill.is-mobile {
+  left: 50%;
+  max-width: calc(100% - 40px);
+  z-index: 16;
+}
+
 .mobile-bottom-bar {
   height: calc(54px + env(safe-area-inset-bottom, 0px));
   padding: 0 8px env(safe-area-inset-bottom, 0px) 8px;

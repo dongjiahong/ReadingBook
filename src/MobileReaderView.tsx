@@ -59,6 +59,7 @@ import {
   revokeImageUrl,
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
+import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
 
 interface SavedLocator {
   top: number;
@@ -160,6 +161,9 @@ export default function MobileReaderView({
   const [autoFocusCardId, setAutoFocusCardId] = useState<string | null>(null);
 
   const [showToc, setShowToc] = useState(false);
+  const [activeTocIndex, setActiveTocIndex] = useState<number>(-1);
+  const tocListRef = useRef<HTMLDivElement | null>(null);
+  const tocRafRef = useRef<number | null>(null);
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
@@ -512,7 +516,53 @@ export default function MobileReaderView({
     return { progress: ratio, locator: JSON.stringify(saved) };
   }, [docFormat, paragraphIndexMap, paragraphs.length]);
 
+  const syncActiveTocIndex = useCallback(() => {
+    const next = findActiveTocIndex({
+      toc,
+      docFormat,
+      scroller: scrollRef.current,
+      bookHost: contentHostRef.current,
+      paragraphIndexMap,
+    });
+    setActiveTocIndex((prev) => (prev === next ? prev : next));
+  }, [toc, docFormat, paragraphIndexMap]);
+
+  useEffect(() => {
+    if (!docReady || toc.length === 0) {
+      setActiveTocIndex(-1);
+      return;
+    }
+    const raf = requestAnimationFrame(syncActiveTocIndex);
+    const settle = window.setTimeout(syncActiveTocIndex, 240);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
+    };
+  }, [docReady, toc, syncActiveTocIndex]);
+
+  useEffect(() => {
+    if (!showToc) return;
+    syncActiveTocIndex();
+    const raf = requestAnimationFrame(() => {
+      const idx = findActiveTocIndex({
+        toc,
+        docFormat,
+        scroller: scrollRef.current,
+        bookHost: contentHostRef.current,
+        paragraphIndexMap,
+      });
+      scrollTocListToActive(tocListRef.current, idx);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex]);
+
   const handleScroll = useCallback(() => {
+    if (tocRafRef.current === null) {
+      tocRafRef.current = requestAnimationFrame(() => {
+        tocRafRef.current = null;
+        syncActiveTocIndex();
+      });
+    }
     if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
     progressTimerRef.current = window.setTimeout(() => {
       const snap = computeReadingSnapshot();
@@ -521,11 +571,12 @@ export default function MobileReaderView({
       lastProgressRef.current = snap;
       onProgress(book.id, snap.progress, snap.locator);
     }, 350);
-  }, [book.id, computeReadingSnapshot, onProgress]);
+  }, [book.id, computeReadingSnapshot, onProgress, syncActiveTocIndex]);
 
   useEffect(() => {
     return () => {
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (tocRafRef.current !== null) cancelAnimationFrame(tocRafRef.current);
       if (epubDimsTimerRef.current) window.clearTimeout(epubDimsTimerRef.current);
       if (epubDimsDirtyRef.current) {
         epubDimsDirtyRef.current = false;
@@ -1002,15 +1053,20 @@ export default function MobileReaderView({
   }, []);
 
   const handleTocJump = useCallback(
-    (entry: TocEntry) => {
+    (entry: TocEntry, index?: number) => {
       const selector =
         entry.kind === 'pdf'
           ? `[data-pdf-page="${entry.target}"]`
           : `[data-paragraph-id="${entry.target}"]`;
       scrollToSelector(selector);
+      if (typeof index === 'number') {
+        setActiveTocIndex(index);
+      } else {
+        syncActiveTocIndex();
+      }
       setShowToc(false);
     },
-    [scrollToSelector]
+    [scrollToSelector, syncActiveTocIndex]
   );
 
   const handleSearchSelect = useCallback(
@@ -1099,6 +1155,25 @@ export default function MobileReaderView({
       {loadError && <div className="book-error-banner">{loadError}</div>}
 
       <div className="mobile-reader__stage">
+        {settings.showFloatingTocTitle !== false &&
+          docReady &&
+          activeTocIndex >= 0 &&
+          toc[activeTocIndex] && (
+            <button
+              type="button"
+              className="floating-chapter-pill is-mobile"
+              title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
+              onClick={() => {
+                setShowReviewDrawer(false);
+                setShowToc(true);
+              }}
+            >
+              <ListTree size={12} className="floating-chapter-pill__icon" />
+              <span className="floating-chapter-pill__text">
+                {toc[activeTocIndex].label}
+              </span>
+            </button>
+          )}
         <div
           ref={scrollRef}
           className="mobile-reader__scroll"
@@ -1299,14 +1374,15 @@ export default function MobileReaderView({
                 <X size={16} />
               </button>
             </div>
-            <div className="toc-panel__list">
+            <div ref={tocListRef} className="toc-panel__list">
               {toc.map((entry, index) => (
                 <button
                   key={`${entry.target}-${index}`}
                   type="button"
-                  className="toc-panel__item"
+                  data-toc-index={index}
+                  className={`toc-panel__item ${index === activeTocIndex ? 'is-active' : ''}`}
                   style={{ paddingLeft: `${12 + entry.depth * 14}px` }}
-                  onClick={() => handleTocJump(entry)}
+                  onClick={() => handleTocJump(entry, index)}
                 >
                   {entry.label}
                 </button>

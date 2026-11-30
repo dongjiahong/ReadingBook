@@ -42,6 +42,7 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   fontFamily: 'system',
   cardScale: 1,
   showAnnotatorShortcuts: true,
+  showFloatingTocTitle: true,
 };
 
 export default function App() {

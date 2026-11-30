@@ -132,6 +132,8 @@ export interface ReaderSettings {
   cardScale?: number;
   /** 打开图片标注时是否默认在侧边显示快捷键说明列表。 */
   showAnnotatorShortcuts?: boolean;
+  /** 阅读时是否在顶部悬浮显示当前章节的目录标题（默认开启）。 */
+  showFloatingTocTitle?: boolean;
 }
 
 export interface BookAnnotations {

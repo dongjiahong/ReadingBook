@@ -81,6 +81,7 @@ import {
   revokeImageUrl,
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
+import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
 
 const DEFAULT_FREE_CARD_TEXT = '可在右侧无限画布任意摆放，支持粘贴截图或拖入图片。';
 
@@ -196,6 +197,9 @@ export default function ReaderView({
   const [docReady, setDocReady] = useState(false);
   const [toc, setToc] = useState<TocEntry[]>([]);
   const [showToc, setShowToc] = useState(false);
+  const [activeTocIndex, setActiveTocIndex] = useState<number>(-1);
+  const tocListRef = useRef<HTMLDivElement | null>(null);
+  const tocRafRef = useRef<number | null>(null);
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
@@ -1930,7 +1934,47 @@ export default function ReaderView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pdfCropMode]);
 
-  const handleTocJump = useCallback((entry: TocEntry) => {
+  const syncActiveTocIndex = useCallback(() => {
+    const next = findActiveTocIndex({
+      toc,
+      docFormat,
+      scroller: unifiedScrollRef.current,
+      bookHost: bookStickyRef.current,
+      paragraphIndexMap,
+    });
+    setActiveTocIndex((prev) => (prev === next ? prev : next));
+  }, [toc, docFormat, paragraphIndexMap]);
+
+  useEffect(() => {
+    if (!docReady || toc.length === 0) {
+      setActiveTocIndex(-1);
+      return;
+    }
+    const raf = requestAnimationFrame(syncActiveTocIndex);
+    const settle = window.setTimeout(syncActiveTocIndex, 220);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
+    };
+  }, [docReady, toc, syncActiveTocIndex]);
+
+  useEffect(() => {
+    if (!showToc) return;
+    syncActiveTocIndex();
+    const raf = requestAnimationFrame(() => {
+      const idx = findActiveTocIndex({
+        toc,
+        docFormat,
+        scroller: unifiedScrollRef.current,
+        bookHost: bookStickyRef.current,
+        paragraphIndexMap,
+      });
+      scrollTocListToActive(tocListRef.current, idx);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex]);
+
+  const handleTocJump = useCallback((entry: TocEntry, index?: number) => {
     const selector =
       entry.kind === 'pdf'
         ? `[data-pdf-page="${entry.target}"]`
@@ -1949,8 +1993,13 @@ export default function ReaderView({
       });
       bumpSync();
     }
+    if (typeof index === 'number') {
+      setActiveTocIndex(index);
+    } else {
+      syncActiveTocIndex();
+    }
     setShowToc(false);
-  }, [bumpSync]);
+  }, [bumpSync, syncActiveTocIndex]);
 
   // Keep the pane width in sync when settings change from the settings dialog.
   useEffect(() => {
@@ -2020,6 +2069,12 @@ export default function ReaderView({
     // 滚动后操作条会错位，直接收起。
     setAnchorActions((prev) => (prev ? null : prev));
     bumpSync();
+    if (tocRafRef.current === null) {
+      tocRafRef.current = requestAnimationFrame(() => {
+        tocRafRef.current = null;
+        syncActiveTocIndex();
+      });
+    }
     const el = unifiedScrollRef.current;
     if (!el) return;
     if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
@@ -2030,12 +2085,13 @@ export default function ReaderView({
       lastProgressRef.current = snap;
       onProgress(book.id, snap.progress, snap.locator);
     }, 350);
-  }, [book.id, bumpSync, computeReadingSnapshot, onProgress]);
+  }, [book.id, bumpSync, computeReadingSnapshot, onProgress, syncActiveTocIndex]);
 
   // Flush the pending reading position when leaving the book.
   useEffect(() => {
     return () => {
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (tocRafRef.current !== null) cancelAnimationFrame(tocRafRef.current);
       const last = lastProgressRef.current;
       if (!last) return;
       onProgress(book.id, last.progress, last.locator);
@@ -2682,15 +2738,16 @@ export default function ReaderView({
               <X size={14} />
             </button>
           </div>
-          <div className="toc-panel__list">
+          <div ref={tocListRef} className="toc-panel__list">
             {toc.map((entry, index) => (
               <button
                 key={`${entry.target}-${index}`}
                 type="button"
-                className="toc-panel__item"
+                data-toc-index={index}
+                className={`toc-panel__item ${index === activeTocIndex ? 'is-active' : ''}`}
                 style={{ paddingLeft: `${12 + entry.depth * 14}px` }}
                 title={entry.label}
-                onClick={() => handleTocJump(entry)}
+                onClick={() => handleTocJump(entry, index)}
               >
                 {entry.label}
               </button>
@@ -2713,6 +2770,30 @@ export default function ReaderView({
 
       {/* Outer fixed-size container hosts the screen-sized SVG bridge */}
       <div ref={workspaceOuterRef} className="workspace-outer">
+        {settings.showFloatingTocTitle !== false &&
+          docReady &&
+          activeTocIndex >= 0 &&
+          toc[activeTocIndex] &&
+          draggingWire?.mode !== 'to-book' && (
+            <button
+              type="button"
+              className="floating-chapter-pill"
+              style={{
+                left: `${Math.round(bookWidth / 2)}px`,
+                maxWidth: `${Math.max(160, bookWidth - 48)}px`,
+              }}
+              title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
+              onClick={() => {
+                setShowReviewDrawer(false);
+                setShowToc(true);
+              }}
+            >
+              <ListTree size={12} className="floating-chapter-pill__icon" />
+              <span className="floating-chapter-pill__text">
+                {toc[activeTocIndex].label}
+              </span>
+            </button>
+          )}
         {/* Single Native Unified Scroll Viewport */}
         <div
           ref={unifiedScrollRef}
