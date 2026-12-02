@@ -33,11 +33,15 @@ class MainActivity : TauriActivity() {
 
   private var appWebView: WebView? = null
   private var notificationPermRequested = false
+  private var localNetworkPermRequested = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     instanceRef = WeakReference(this)
+    // Android 17+ blocks LAN traffic (UDP discovery / TCP sync) for targetSdk 37 apps
+    // unless ACCESS_LOCAL_NETWORK is declared and granted at runtime.
+    ensureLocalNetworkPermission()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -62,6 +66,22 @@ class MainActivity : TauriActivity() {
     }
     appWebView = null
     super.onDestroy()
+  }
+
+  fun ensureLocalNetworkPermission() {
+    if (Build.VERSION.SDK_INT < 37) return
+    if (localNetworkPermRequested) return
+    val granted = ContextCompat.checkSelfPermission(
+      this,
+      Manifest.permission.ACCESS_LOCAL_NETWORK
+    ) == PackageManager.PERMISSION_GRANTED
+    if (granted) return
+    localNetworkPermRequested = true
+    runOnUiThread {
+      try {
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK)) { }
+      } catch (_: Throwable) {}
+    }
   }
 
   fun ensureNotificationPermission() {

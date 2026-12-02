@@ -33,6 +33,7 @@ manifest_path = app_dir / "src/main/AndroidManifest.xml"
 manifest = manifest_path.read_text(encoding="utf-8")
 
 permissions = [
+    '    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />',
     '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
     '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
