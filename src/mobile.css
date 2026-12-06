@@ -63,12 +63,31 @@
 }
 
 .mobile-topbar__meta {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.mobile-topbar__progress {
+  flex-shrink: 0;
+}
+
+.mobile-topbar__chapter {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .mobile-reader__stage {
@@ -133,11 +152,6 @@
   z-index: 15;
 }
 
-.floating-chapter-pill.is-mobile {
-  left: 50%;
-  max-width: calc(100% - 40px);
-  z-index: 16;
-}
 
 .mobile-bottom-bar {
   height: calc(54px + env(safe-area-inset-bottom, 0px));

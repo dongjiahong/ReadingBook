@@ -386,9 +386,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div className="settings-card__title">阅读辅助</div>
             <div className="sync-auto-row">
               <div className="sync-auto-row__text">
-                <div className="sync-auto-row__title">悬浮显示当前章节标题</div>
+                <div className="sync-auto-row__title">顶栏显示当前章节标题</div>
                 <div className="sync-auto-row__desc">
-                  阅读时在顶部悬浮显示当前所在章节的目录标题，随翻页自动切换。
+                  阅读时在顶栏书名下方显示当前所在章节的目录标题，随翻页自动切换。
                 </div>
               </div>
               <button

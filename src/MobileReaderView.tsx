@@ -1115,15 +1115,37 @@ export default function MobileReaderView({
 
         <div className="mobile-topbar__doc">
           <span className="mobile-topbar__title">{bookTitle}</span>
-          <span className="mobile-topbar__meta">
+          <div className="mobile-topbar__meta">
             {docReady ? (
-              `${Math.round(readingProgress * 100)}%`
+              <>
+                <span className="mobile-topbar__progress">
+                  {Math.round(readingProgress * 100)}%
+                </span>
+                {settings.showFloatingTocTitle !== false &&
+                  activeTocIndex >= 0 &&
+                  toc[activeTocIndex] && (
+                    <>
+                      <span className="topbar__dot">·</span>
+                      <button
+                        type="button"
+                        className="mobile-topbar__chapter"
+                        title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
+                        onClick={() => {
+                          setShowReviewDrawer(false);
+                          setShowToc(true);
+                        }}
+                      >
+                        {toc[activeTocIndex].label}
+                      </button>
+                    </>
+                  )}
+              </>
             ) : (
               <>
                 <Loader2 size={11} className="topbar__spinner" /> 加载中
               </>
             )}
-          </span>
+          </div>
         </div>
 
         <button
@@ -1155,25 +1177,6 @@ export default function MobileReaderView({
       {loadError && <div className="book-error-banner">{loadError}</div>}
 
       <div className="mobile-reader__stage">
-        {settings.showFloatingTocTitle !== false &&
-          docReady &&
-          activeTocIndex >= 0 &&
-          toc[activeTocIndex] && (
-            <button
-              type="button"
-              className="floating-chapter-pill is-mobile"
-              title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
-              onClick={() => {
-                setShowReviewDrawer(false);
-                setShowToc(true);
-              }}
-            >
-              <ListTree size={12} className="floating-chapter-pill__icon" />
-              <span className="floating-chapter-pill__text">
-                {toc[activeTocIndex].label}
-              </span>
-            </button>
-          )}
         <div
           ref={scrollRef}
           className="mobile-reader__scroll"

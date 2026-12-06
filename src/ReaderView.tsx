@@ -2607,24 +2607,46 @@ export default function ReaderView({
             </button>
           )}
           <div className="topbar__doc" data-tauri-drag-region>
-            <span className="topbar__title" data-tauri-drag-region>
-              {bookTitle}
-            </span>
-            <span className="topbar__meta" data-tauri-drag-region>
-              {docFormat.toUpperCase()}
-              {docReady ? (
-                <>
-                  <span className="topbar__dot">·</span>
-                  <span title="当前阅读进度">{Math.round(readingProgress * 100)}%</span>
-                </>
-              ) : (
-                <>
-                  <span className="topbar__dot">·</span>
-                  <Loader2 size={11} className="topbar__spinner" />
-                  加载中
-                </>
+            <div className="topbar__doc-main" data-tauri-drag-region>
+              <span className="topbar__title" data-tauri-drag-region>
+                {bookTitle}
+              </span>
+              <span className="topbar__meta" data-tauri-drag-region>
+                {docFormat.toUpperCase()}
+                {docReady ? (
+                  <>
+                    <span className="topbar__dot">·</span>
+                    <span title="当前阅读进度">{Math.round(readingProgress * 100)}%</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="topbar__dot">·</span>
+                    <Loader2 size={11} className="topbar__spinner" />
+                    加载中
+                  </>
+                )}
+              </span>
+            </div>
+            {settings.showFloatingTocTitle !== false &&
+              docReady &&
+              activeTocIndex >= 0 &&
+              toc[activeTocIndex] && (
+                <button
+                  type="button"
+                  data-toc-toggle="true"
+                  className="topbar__chapter"
+                  title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
+                  onClick={() => {
+                    setShowReviewDrawer(false);
+                    setShowToc((visible) => !visible);
+                  }}
+                >
+                  <ListTree size={11} className="topbar__chapter-icon" />
+                  <span className="topbar__chapter-text">
+                    {toc[activeTocIndex].label}
+                  </span>
+                </button>
               )}
-            </span>
           </div>
           {loadError && <span className="topbar__error">{loadError}</span>}
         </div>
@@ -2770,30 +2792,6 @@ export default function ReaderView({
 
       {/* Outer fixed-size container hosts the screen-sized SVG bridge */}
       <div ref={workspaceOuterRef} className="workspace-outer">
-        {settings.showFloatingTocTitle !== false &&
-          docReady &&
-          activeTocIndex >= 0 &&
-          toc[activeTocIndex] &&
-          draggingWire?.mode !== 'to-book' && (
-            <button
-              type="button"
-              className="floating-chapter-pill"
-              style={{
-                left: `${Math.round(bookWidth / 2)}px`,
-                maxWidth: `${Math.max(160, bookWidth - 48)}px`,
-              }}
-              title={`当前章节：${toc[activeTocIndex].label}（点击打开目录）`}
-              onClick={() => {
-                setShowReviewDrawer(false);
-                setShowToc(true);
-              }}
-            >
-              <ListTree size={12} className="floating-chapter-pill__icon" />
-              <span className="floating-chapter-pill__text">
-                {toc[activeTocIndex].label}
-              </span>
-            </button>
-          )}
         {/* Single Native Unified Scroll Viewport */}
         <div
           ref={unifiedScrollRef}
