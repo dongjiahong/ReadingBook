@@ -12,6 +12,9 @@ export interface TtsSentence {
   index: number;
   paragraphId: string;
   sentenceInParagraph: number;
+  sentencesInParagraph: number;
+  startRatio: number;
+  endRatio: number;
   text: string;
 }
 
@@ -136,34 +139,45 @@ function splitParagraphIntoChunks(raw: string): string[] {
   return chunks;
 }
 
+function appendParagraphSentences(
+  list: TtsSentence[],
+  paragraphId: string,
+  parts: string[]
+): void {
+  if (parts.length === 0) return;
+  const totalChars = Math.max(
+    1,
+    parts.reduce((sum, s) => sum + s.length, 0)
+  );
+  let cursor = 0;
+  parts.forEach((text, i) => {
+    const startRatio = cursor / totalChars;
+    cursor += text.length;
+    const endRatio = Math.min(1, cursor / totalChars);
+    list.push({
+      index: list.length,
+      paragraphId,
+      sentenceInParagraph: i,
+      sentencesInParagraph: parts.length,
+      startRatio,
+      endRatio,
+      text,
+    });
+  });
+}
+
 export function buildSentencesFromParagraphs(paragraphs: BookParagraph[]): TtsSentence[] {
   const list: TtsSentence[] = [];
   for (const p of paragraphs) {
     if (p.type === 'image' || p.type === 'table') continue;
     if (p.type === 'quote' && p.lines) {
       for (const line of p.lines) {
-        const parts = splitParagraphIntoChunks(line.text);
-        parts.forEach((text, i) => {
-          list.push({
-            index: list.length,
-            paragraphId: line.id,
-            sentenceInParagraph: i,
-            text,
-          });
-        });
+        appendParagraphSentences(list, line.id, splitParagraphIntoChunks(line.text));
       }
       continue;
     }
     if (p.text) {
-      const parts = splitParagraphIntoChunks(p.text);
-      parts.forEach((text, i) => {
-        list.push({
-          index: list.length,
-          paragraphId: p.id,
-          sentenceInParagraph: i,
-          text,
-        });
-      });
+      appendParagraphSentences(list, p.id, splitParagraphIntoChunks(p.text));
     }
   }
   return list;

@@ -1475,10 +1475,38 @@
 }
 
 [data-tts-active='true'] {
-  background: rgba(59, 130, 246, 0.11);
+  background: rgba(59, 130, 246, 0.055);
   border-radius: 6px;
-  box-shadow: -4px 0 0 #3b82f6;
-  transition: background 0.18s ease;
+  box-shadow: -3px 0 0 rgba(59, 130, 246, 0.72);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* EPUB 句级精准高亮（CSS Custom Highlight API，零 DOM 侵入） */
+::highlight(tts-sentence) {
+  background-color: rgba(59, 130, 246, 0.22);
+  color: inherit;
+}
+
+.theme-dark ::highlight(tts-sentence) {
+  background-color: rgba(96, 165, 250, 0.28);
+}
+
+/* PDF 页级指示边 + 文字层句级精准高亮（覆盖在 canvas 上方清晰可见） */
+[data-pdf-page][data-tts-active='true'] {
+  background: transparent;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.32), 0 6px 20px rgba(15, 23, 42, 0.1);
+}
+
+.pdf-text-layer [data-tts-sentence-active='true'] {
+  background: rgba(59, 130, 246, 0.26);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.14);
+  transition: background 0.15s ease;
+}
+
+.theme-dark .pdf-text-layer [data-tts-sentence-active='true'] {
+  background: rgba(96, 165, 250, 0.34);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.22);
 }
 
 /* ---------- Custom Voice Picker Sheet (Desktop Modal + Mobile Bottom Sheet) ---------- */

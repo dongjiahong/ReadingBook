@@ -37,7 +37,9 @@ interface TtsPlayerBarProps {
   getCurrentVisibleParagraphId?: () => string | null;
   onClose: () => void;
   onActiveParagraphChange?: (paragraphId: string | null) => void;
+  onActiveSentenceChange?: (sentence: TtsSentence | null) => void;
   onFocusSentenceParagraph?: (paragraphId: string) => void;
+  onFocusSentence?: (sentence: TtsSentence) => void;
   onLocate?: () => void;
 }
 
@@ -76,7 +78,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   getCurrentVisibleParagraphId,
   onClose,
   onActiveParagraphChange,
+  onActiveSentenceChange,
   onFocusSentenceParagraph,
+  onFocusSentence,
   onLocate,
 }) => {
   const sentences = useMemo(
@@ -134,6 +138,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const controllerRef = useRef<SentenceTtsController | null>(null);
   const onActiveParaRef = useRef(onActiveParagraphChange);
   onActiveParaRef.current = onActiveParagraphChange;
+  const onActiveSentenceRef = useRef(onActiveSentenceChange);
+  onActiveSentenceRef.current = onActiveSentenceChange;
+  const lastSentenceKeyRef = useRef<string | null>(null);
   const getVisibleParaRef = useRef(getCurrentVisibleParagraphId);
   getVisibleParaRef.current = getCurrentVisibleParagraphId;
   const voiceRef = useRef(voice);
@@ -165,7 +172,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       setSleepRemainingSec(0);
       controllerRef.current?.dispose();
       controllerRef.current = null;
+      lastSentenceKeyRef.current = null;
       onActiveParaRef.current?.(null);
+      onActiveSentenceRef.current?.(null);
       return;
     }
 
@@ -179,6 +188,8 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
         audioProgress: 0,
         error: null,
       });
+      lastSentenceKeyRef.current = null;
+      onActiveSentenceRef.current?.(null);
       return;
     }
 
@@ -186,17 +197,22 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       bookId,
       (next) => {
         setPlayState(next);
-        onActiveParaRef.current?.(
-          next.playing && next.sentence ? next.sentence.paragraphId : null
-        );
-        if (next.sentence) {
-          const locator = JSON.stringify({
-            paragraphId: next.sentence.paragraphId,
-            sentenceInParagraph: next.sentence.sentenceInParagraph,
-            voice: voiceRef.current,
-            speed: speedRef.current,
-          });
-          void updateBookTtsLocator(bookId, locator).catch(() => {});
+        const nextKey = next.sentence
+          ? `${next.sentence.paragraphId}#${next.sentence.sentenceInParagraph}`
+          : null;
+        if (nextKey !== lastSentenceKeyRef.current) {
+          lastSentenceKeyRef.current = nextKey;
+          onActiveParaRef.current?.(next.sentence ? next.sentence.paragraphId : null);
+          onActiveSentenceRef.current?.(next.sentence ?? null);
+          if (next.sentence) {
+            const locator = JSON.stringify({
+              paragraphId: next.sentence.paragraphId,
+              sentenceInParagraph: next.sentence.sentenceInParagraph,
+              voice: voiceRef.current,
+              speed: speedRef.current,
+            });
+            void updateBookTtsLocator(bookId, locator).catch(() => {});
+          }
         }
       },
       bookTitle
@@ -225,7 +241,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     return () => {
       ctrl.dispose();
       controllerRef.current = null;
+      lastSentenceKeyRef.current = null;
       onActiveParaRef.current?.(null);
+      onActiveSentenceRef.current?.(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bookId, sentences]);
@@ -252,7 +270,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     setSleepRemainingSec(0);
     controllerRef.current?.dispose();
     controllerRef.current = null;
+    lastSentenceKeyRef.current = null;
     onActiveParaRef.current?.(null);
+    onActiveSentenceRef.current?.(null);
     onClose();
   }, [onClose]);
 
@@ -674,8 +694,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                 className="tts-bar__sentence"
                 title="点击定位并高亮该句所在原文"
                 onClick={() => {
-                  if (displaySentence?.paragraphId) {
+                  if (displaySentence) {
                     onLocate?.();
+                    onFocusSentence?.(displaySentence);
                     onFocusSentenceParagraph?.(displaySentence.paragraphId);
                   }
                 }}

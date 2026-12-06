@@ -78,6 +78,8 @@ import {
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
 import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
+import type { TtsSentence } from './utils/ttsEngine';
+import { applyTtsSentenceFocus, clearTtsHighlight } from './utils/ttsHighlightAndScroll';
 
 interface SavedLocator {
   top: number;
@@ -188,12 +190,13 @@ export default function MobileReaderView({
   const [showTts, setShowTts] = useState(false);
   const [cropMode, setCropMode] = useState(false);
   const [chromeHidden, setChromeHidden] = useState(false);
-  const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
+  const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
   const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const ttsAutoFollowRef = useRef(true);
   const ttsScrollLockUntilRef = useRef(0);
+  const ttsRetryTimersRef = useRef<number[]>([]);
   const showTtsRef = useRef(showTts);
   showTtsRef.current = showTts;
 
@@ -252,20 +255,49 @@ export default function MobileReaderView({
   }, []);
 
   useEffect(() => {
+    for (const t of ttsRetryTimersRef.current) window.clearTimeout(t);
+    ttsRetryTimersRef.current = [];
+
     const host = contentHostRef.current;
-    if (!host) return;
-    host.querySelectorAll('[data-tts-active="true"]').forEach((el) => {
-      el.removeAttribute('data-tts-active');
-    });
-    if (ttsParagraphId) {
-      const pdfMatch = ttsParagraphId.match(/^pdf-page-(\d+)$/);
-      const selector = pdfMatch
-        ? `[data-pdf-page="${pdfMatch[1]}"]`
-        : `[data-paragraph-id="${ttsParagraphId}"]`;
-      const activeEl = host.querySelector<HTMLElement>(selector);
-      if (activeEl) activeEl.setAttribute('data-tts-active', 'true');
+    if (!ttsSentence) {
+      clearTtsHighlight(host);
+      return;
     }
-  }, [ttsParagraphId]);
+
+    const run = (shouldScroll: boolean) =>
+      applyTtsSentenceFocus({
+        bookRoot: contentHostRef.current,
+        scroller: scrollRef.current,
+        sentence: ttsSentence,
+        shouldScroll,
+        topReservePx: 68,
+        bottomReservePx: 215,
+        onBeforeScroll: () => {
+          ttsScrollLockUntilRef.current = Date.now() + 850;
+        },
+      });
+
+    const { needsRetry } = run(ttsAutoFollowRef.current);
+    if (needsRetry) {
+      const t1 = window.setTimeout(() => {
+        const res = run(ttsAutoFollowRef.current);
+        if (res.needsRetry) {
+          const t2 = window.setTimeout(() => run(ttsAutoFollowRef.current), 420);
+          ttsRetryTimersRef.current.push(t2);
+        }
+      }, 240);
+      ttsRetryTimersRef.current.push(t1);
+    }
+
+    return () => {
+      for (const t of ttsRetryTimersRef.current) window.clearTimeout(t);
+      ttsRetryTimersRef.current = [];
+    };
+  }, [ttsSentence]);
+
+  useEffect(() => {
+    return () => clearTtsHighlight(contentHostRef.current);
+  }, []);
 
   const [previewImage, setPreviewImage] = useState<{
     url: string;
@@ -301,7 +333,7 @@ export default function MobileReaderView({
   useBackHandler(cropMode, () => setCropMode(false));
   useBackHandler(showTts, () => {
     setShowTts(false);
-    setTtsParagraphId(null);
+    setTtsSentence(null);
   });
   useBackHandler(showToc, () => setShowToc(false));
   useBackHandler(showReviewDrawer, () => setShowReviewDrawer(false));
@@ -1414,27 +1446,28 @@ export default function MobileReaderView({
             }}
             onClose={() => {
               setShowTts(false);
-              setTtsParagraphId(null);
+              setTtsSentence(null);
             }}
             onLocate={() => {
               ttsAutoFollowRef.current = true;
             }}
-            onFocusSentenceParagraph={(pid) => {
-              const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
-              scrollToSelector(
-                pdfMatch ? `[data-pdf-page="${pdfMatch[1]}"]` : `[data-paragraph-id="${pid}"]`,
-                { flash: true }
-              );
+            onFocusSentence={(sentence) => {
+              const { hostEl } = applyTtsSentenceFocus({
+                bookRoot: contentHostRef.current,
+                scroller: scrollRef.current,
+                sentence,
+                shouldScroll: true,
+                forceScroll: true,
+                topReservePx: 68,
+                bottomReservePx: 215,
+                onBeforeScroll: () => {
+                  ttsScrollLockUntilRef.current = Date.now() + 850;
+                },
+              });
+              if (hostEl && docFormat === 'epub') flashElement(hostEl);
             }}
-            onActiveParagraphChange={(pid) => {
-              setTtsParagraphId(pid);
-              if (pid && ttsAutoFollowRef.current) {
-                const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
-                scrollToSelector(
-                  pdfMatch ? `[data-pdf-page="${pdfMatch[1]}"]` : `[data-paragraph-id="${pid}"]`,
-                  { flash: false }
-                );
-              }
+            onActiveSentenceChange={(sentence) => {
+              setTtsSentence(sentence);
             }}
           />
         </Suspense>

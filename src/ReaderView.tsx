@@ -100,6 +100,8 @@ import {
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
 import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
+import type { TtsSentence } from './utils/ttsEngine';
+import { applyTtsSentenceFocus, clearTtsHighlight } from './utils/ttsHighlightAndScroll';
 
 const DEFAULT_FREE_CARD_TEXT = '可在右侧无限画布任意摆放，支持粘贴截图或拖入图片。';
 
@@ -221,7 +223,7 @@ export default function ReaderView({
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
-  const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
+  const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
   const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
   const [pdfCropMode, setPdfCropMode] = useState(false);
@@ -230,6 +232,7 @@ export default function ReaderView({
   const desktopToastTimerRef = useRef<number | null>(null);
   const ttsAutoFollowRef = useRef(true);
   const ttsScrollLockUntilRef = useRef(0);
+  const ttsRetryTimersRef = useRef<number[]>([]);
   const showTtsRef = useRef(showTts);
   showTtsRef.current = showTts;
 
@@ -263,20 +266,50 @@ export default function ReaderView({
   }, []);
 
   useEffect(() => {
+    for (const t of ttsRetryTimersRef.current) window.clearTimeout(t);
+    ttsRetryTimersRef.current = [];
+
     const bookEl = bookStickyRef.current;
-    if (!bookEl) return;
-    bookEl.querySelectorAll('[data-tts-active="true"]').forEach((el) => {
-      el.removeAttribute('data-tts-active');
-    });
-    if (ttsParagraphId) {
-      const pdfPageMatch = ttsParagraphId.match(/^pdf-page-(\d+)$/);
-      const selector = pdfPageMatch
-        ? `[data-pdf-page="${pdfPageMatch[1]}"]`
-        : `[data-paragraph-id="${ttsParagraphId}"]`;
-      const activeEl = bookEl.querySelector<HTMLElement>(selector);
-      if (activeEl) activeEl.setAttribute('data-tts-active', 'true');
+    if (!ttsSentence) {
+      clearTtsHighlight(bookEl);
+      return;
     }
-  }, [ttsParagraphId]);
+
+    const run = (shouldScroll: boolean) =>
+      applyTtsSentenceFocus({
+        bookRoot: bookStickyRef.current,
+        scroller: unifiedScrollRef.current,
+        sentence: ttsSentence,
+        shouldScroll,
+        bottomReservePx: 195,
+        onBeforeScroll: () => {
+          ttsScrollLockUntilRef.current = Date.now() + 850;
+        },
+        onAfterScroll: () => bridgeTriggerRef.current(),
+      });
+
+    const { needsRetry } = run(ttsAutoFollowRef.current);
+    if (needsRetry) {
+      // PDF 跨页跳转时文字层可能尚未挂载，延迟重试补上精准句级高亮
+      const t1 = window.setTimeout(() => {
+        const res = run(ttsAutoFollowRef.current);
+        if (res.needsRetry) {
+          const t2 = window.setTimeout(() => run(ttsAutoFollowRef.current), 420);
+          ttsRetryTimersRef.current.push(t2);
+        }
+      }, 240);
+      ttsRetryTimersRef.current.push(t1);
+    }
+
+    return () => {
+      for (const t of ttsRetryTimersRef.current) window.clearTimeout(t);
+      ttsRetryTimersRef.current = [];
+    };
+  }, [ttsSentence]);
+
+  useEffect(() => {
+    return () => clearTtsHighlight(bookStickyRef.current);
+  }, []);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [readingProgress, setReadingProgress] = useState<number>(book.progress ?? 0);
   const readingProgressRef = useRef(readingProgress);
@@ -3552,52 +3585,28 @@ export default function ReaderView({
             }}
             onClose={() => {
               setShowTts(false);
-              setTtsParagraphId(null);
+              setTtsSentence(null);
             }}
             onLocate={() => {
               ttsAutoFollowRef.current = true;
             }}
-            onFocusSentenceParagraph={(pid) => {
-              const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
-              const selector = pdfMatch
-                ? `[data-pdf-page="${pdfMatch[1]}"]`
-                : `[data-paragraph-id="${pid}"]`;
-              const target = bookStickyRef.current?.querySelector<HTMLElement>(selector);
-              const scroller = unifiedScrollRef.current;
-              if (target && scroller) {
-                const offset =
-                  target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-                ttsScrollLockUntilRef.current = Date.now() + 800;
-                scroller.scrollTo({
-                  top: Math.max(0, scroller.scrollTop + offset - 80),
-                  left: scroller.scrollLeft,
-                  behavior: 'smooth',
-                });
-                flashElement(target);
-                bumpSync();
-              }
+            onFocusSentence={(sentence) => {
+              const { hostEl } = applyTtsSentenceFocus({
+                bookRoot: bookStickyRef.current,
+                scroller: unifiedScrollRef.current,
+                sentence,
+                shouldScroll: true,
+                forceScroll: true,
+                bottomReservePx: 195,
+                onBeforeScroll: () => {
+                  ttsScrollLockUntilRef.current = Date.now() + 850;
+                },
+                onAfterScroll: bumpSync,
+              });
+              if (hostEl && docFormat === 'epub') flashElement(hostEl);
             }}
-            onActiveParagraphChange={(pid) => {
-              setTtsParagraphId(pid);
-              if (pid && ttsAutoFollowRef.current) {
-                const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
-                const selector = pdfMatch
-                  ? `[data-pdf-page="${pdfMatch[1]}"]`
-                  : `[data-paragraph-id="${pid}"]`;
-                const target = bookStickyRef.current?.querySelector<HTMLElement>(selector);
-                const scroller = unifiedScrollRef.current;
-                if (target && scroller) {
-                  const offset =
-                    target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-                  ttsScrollLockUntilRef.current = Date.now() + 800;
-                  scroller.scrollTo({
-                    top: Math.max(0, scroller.scrollTop + offset - 80),
-                    left: scroller.scrollLeft,
-                    behavior: 'smooth',
-                  });
-                  bumpSync();
-                }
-              }
+            onActiveSentenceChange={(sentence) => {
+              setTtsSentence(sentence);
             }}
           />
         </Suspense>
