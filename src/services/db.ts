@@ -43,10 +43,22 @@ const saveQueues = new Map<string, Promise<void>>();
 
 function getDb(): Promise<Database> {
   if (!dbPromise) {
-    dbPromise = Database.load(DB_URL).catch((err) => {
-      dbPromise = null;
-      throw err;
-    });
+    dbPromise = Database.load(DB_URL)
+      .then(async (db) => {
+        // WAL + NORMAL 同步模式可显著降低高频批注保存与并发读写的磁盘 fsync 延迟
+        try {
+          await db.execute('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA synchronous = NORMAL');
+          await db.execute('PRAGMA busy_timeout = 5000');
+        } catch {
+          // 某些平台不支持特定 PRAGMA 时静默忽略，不影响正常读写
+        }
+        return db;
+      })
+      .catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
   }
   return dbPromise;
 }
@@ -469,6 +481,24 @@ export async function loadAllBookAnnotations(): Promise<BookAnnotationsSummary[]
   return results;
 }
 
+async function executeBatchSoftDelete(
+  db: Database,
+  table: 'anchors' | 'cards' | 'edges',
+  ids: string[],
+  now: number
+): Promise<void> {
+  if (ids.length === 0) return;
+  const CHUNK = 200;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const slice = ids.slice(i, i + CHUNK);
+    const placeholders = slice.map((_, idx) => `$${idx + 2}`).join(', ');
+    await db.execute(
+      `UPDATE ${table} SET deleted_at = $1, updated_at = $1 WHERE id IN (${placeholders})`,
+      [now, ...slice]
+    );
+  }
+}
+
 async function performSaveAnnotations(
   bookId: string,
   annotations: BookAnnotations
@@ -492,92 +522,122 @@ async function performSaveAnnotations(
   let hasContentChange = false;
   let hasLayoutChange = false;
 
+  // 1. 收集需要 upsert 的 anchors（每批最多 45 行，单条 SQL 原子写入，避免逐条 IPC/fsync）
+  const anchorRowsToUpsert: unknown[][] = [];
   for (const anchor of annotations.anchors) {
     nextAnchorIds.add(anchor.id);
     const rectsJson = serializePdfRects(anchor.pdfRects);
     const prev = anchorMap.get(anchor.id);
-    if (!prev) {
-      const createdAt = anchor.createdAt ?? now;
+    if (!prev || anchorChanged(prev, anchor, rectsJson)) {
+      const createdAt = prev ? prev.created_at : (anchor.createdAt ?? now);
+      anchorRowsToUpsert.push([
+        anchor.id,
+        bookId,
+        anchor.docFormat ?? null,
+        anchor.paragraphId,
+        anchor.epubCfi ?? null,
+        anchor.pdfPage ?? null,
+        rectsJson,
+        anchor.quote,
+        anchor.startOffset,
+        anchor.endOffset,
+        anchor.style,
+        anchor.color ?? null,
+        anchor.badgeNumber,
+        anchor.kind,
+        anchor.targetNodeId ?? null,
+        createdAt,
+        now,
+      ]);
+      hasContentChange = true;
+    }
+  }
+
+  if (anchorRowsToUpsert.length > 0) {
+    const COLS = 17;
+    const CHUNK = 45;
+    for (let i = 0; i < anchorRowsToUpsert.length; i += CHUNK) {
+      const slice = anchorRowsToUpsert.slice(i, i + CHUNK);
+      const params: unknown[] = [];
+      const valuesSql = slice
+        .map((row, rIdx) => {
+          const base = rIdx * COLS;
+          params.push(...row);
+          const ph = Array.from({ length: COLS }, (_, cIdx) => `$${base + cIdx + 1}`).join(', ');
+          return `(${ph}, NULL)`;
+        })
+        .join(', ');
       await db.execute(
         `INSERT INTO anchors
            (id, book_id, doc_format, paragraph_id, epub_cfi, pdf_page, pdf_rects_json,
             quote, start_offset, end_offset, style, color, badge_number, kind,
             target_node_id, created_at, updated_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NULL)`,
-        [
-          anchor.id,
-          bookId,
-          anchor.docFormat ?? null,
-          anchor.paragraphId,
-          anchor.epubCfi ?? null,
-          anchor.pdfPage ?? null,
-          rectsJson,
-          anchor.quote,
-          anchor.startOffset,
-          anchor.endOffset,
-          anchor.style,
-          anchor.color ?? null,
-          anchor.badgeNumber,
-          anchor.kind,
-          anchor.targetNodeId ?? null,
-          createdAt,
-          now,
-        ]
+         VALUES ${valuesSql}
+         ON CONFLICT(id) DO UPDATE SET
+           doc_format = excluded.doc_format,
+           paragraph_id = excluded.paragraph_id,
+           epub_cfi = excluded.epub_cfi,
+           pdf_page = excluded.pdf_page,
+           pdf_rects_json = excluded.pdf_rects_json,
+           quote = excluded.quote,
+           start_offset = excluded.start_offset,
+           end_offset = excluded.end_offset,
+           style = excluded.style,
+           color = excluded.color,
+           badge_number = excluded.badge_number,
+           kind = excluded.kind,
+           target_node_id = excluded.target_node_id,
+           updated_at = excluded.updated_at,
+           deleted_at = NULL`,
+        params
       );
-      hasContentChange = true;
-    } else if (anchorChanged(prev, anchor, rectsJson)) {
-      await db.execute(
-        `UPDATE anchors SET
-           doc_format = $1, paragraph_id = $2, epub_cfi = $3, pdf_page = $4,
-           pdf_rects_json = $5, quote = $6, start_offset = $7, end_offset = $8,
-           style = $9, color = $10, badge_number = $11, kind = $12,
-           target_node_id = $13, updated_at = $14, deleted_at = NULL
-         WHERE id = $15`,
-        [
-          anchor.docFormat ?? null,
-          anchor.paragraphId,
-          anchor.epubCfi ?? null,
-          anchor.pdfPage ?? null,
-          rectsJson,
-          anchor.quote,
-          anchor.startOffset,
-          anchor.endOffset,
-          anchor.style,
-          anchor.color ?? null,
-          anchor.badgeNumber,
-          anchor.kind,
-          anchor.targetNodeId ?? null,
-          now,
-          anchor.id,
-        ]
-      );
-      hasContentChange = true;
     }
   }
 
+  const deletedAnchorIds: string[] = [];
   for (const prev of existingAnchors) {
     if (prev.deleted_at === null && !nextAnchorIds.has(prev.id)) {
-      await db.execute(
-        'UPDATE anchors SET deleted_at = $1, updated_at = $1 WHERE id = $2',
-        [now, prev.id]
-      );
+      deletedAnchorIds.push(prev.id);
       hasContentChange = true;
     }
   }
+  await executeBatchSoftDelete(db, 'anchors', deletedAnchorIds, now);
 
+  // 2. 收集需要 upsert 的 cards（保留 content 与 layout 独立时间戳语义）
+  const cardRowsToUpsert: unknown[][] = [];
   for (const card of annotations.cards) {
     nextCardIds.add(card.id);
     const imagesJson = serializeImages(card.images);
     const prev = cardMap.get(card.id);
     if (!prev) {
       const createdAt = card.createdAt ?? now;
-      await db.execute(
-        `INSERT INTO cards
-           (id, book_id, anchor_id, kind, badge_number, body, images_json, status,
-            collapsed, x, y, width, anchor_offset_y, needs_layout, layout_updated_at,
-            created_at, updated_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NULL)`,
-        [
+      cardRowsToUpsert.push([
+        card.id,
+        bookId,
+        card.anchorId ?? null,
+        card.kind,
+        card.badgeNumber ?? null,
+        card.body,
+        imagesJson,
+        card.status ?? null,
+        card.collapsed ? 1 : 0,
+        card.x,
+        card.y,
+        card.width ?? null,
+        card.anchorOffsetY ?? null,
+        card.needsLayout ? 1 : 0,
+        card.layoutUpdatedAt ?? now,
+        createdAt,
+        now,
+      ]);
+      hasContentChange = true;
+    } else {
+      const contentDiff = cardContentChanged(prev, card, imagesJson);
+      const layoutDiff = cardLayoutChanged(prev, card);
+      if (contentDiff || layoutDiff) {
+        const nextUpdatedAt = contentDiff ? now : prev.updated_at;
+        const nextLayoutUpdatedAt = layoutDiff ? now : prev.layout_updated_at;
+        cardRowsToUpsert.push([
           card.id,
           bookId,
           card.anchorId ?? null,
@@ -592,92 +652,123 @@ async function performSaveAnnotations(
           card.width ?? null,
           card.anchorOffsetY ?? null,
           card.needsLayout ? 1 : 0,
-          card.layoutUpdatedAt ?? now,
-          createdAt,
-          now,
-        ]
-      );
-      hasContentChange = true;
-    } else {
-      const contentDiff = cardContentChanged(prev, card, imagesJson);
-      const layoutDiff = cardLayoutChanged(prev, card);
-      if (contentDiff || layoutDiff) {
-        const nextUpdatedAt = contentDiff ? now : prev.updated_at;
-        const nextLayoutUpdatedAt = layoutDiff ? now : prev.layout_updated_at;
-        await db.execute(
-          `UPDATE cards SET
-             anchor_id = $1, kind = $2, badge_number = $3, body = $4,
-             images_json = $5, status = $6, collapsed = $7,
-             x = $8, y = $9, width = $10, anchor_offset_y = $11, needs_layout = $12,
-             layout_updated_at = $13, updated_at = $14, deleted_at = NULL
-           WHERE id = $15`,
-          [
-            card.anchorId ?? null,
-            card.kind,
-            card.badgeNumber ?? null,
-            card.body,
-            imagesJson,
-            card.status ?? null,
-            card.collapsed ? 1 : 0,
-            card.x,
-            card.y,
-            card.width ?? null,
-            card.anchorOffsetY ?? null,
-            card.needsLayout ? 1 : 0,
-            nextLayoutUpdatedAt,
-            nextUpdatedAt,
-            card.id,
-          ]
-        );
+          nextLayoutUpdatedAt,
+          prev.created_at,
+          nextUpdatedAt,
+        ]);
         if (contentDiff) hasContentChange = true;
         else hasLayoutChange = true;
       }
     }
   }
 
-  for (const prev of existingCards) {
-    if (prev.deleted_at === null && !nextCardIds.has(prev.id)) {
+  if (cardRowsToUpsert.length > 0) {
+    const COLS = 17;
+    const CHUNK = 45;
+    for (let i = 0; i < cardRowsToUpsert.length; i += CHUNK) {
+      const slice = cardRowsToUpsert.slice(i, i + CHUNK);
+      const params: unknown[] = [];
+      const valuesSql = slice
+        .map((row, rIdx) => {
+          const base = rIdx * COLS;
+          params.push(...row);
+          const ph = Array.from({ length: COLS }, (_, cIdx) => `$${base + cIdx + 1}`).join(', ');
+          return `(${ph}, NULL)`;
+        })
+        .join(', ');
       await db.execute(
-        'UPDATE cards SET deleted_at = $1, updated_at = $1 WHERE id = $2',
-        [now, prev.id]
+        `INSERT INTO cards
+           (id, book_id, anchor_id, kind, badge_number, body, images_json, status,
+            collapsed, x, y, width, anchor_offset_y, needs_layout, layout_updated_at,
+            created_at, updated_at, deleted_at)
+         VALUES ${valuesSql}
+         ON CONFLICT(id) DO UPDATE SET
+           anchor_id = excluded.anchor_id,
+           kind = excluded.kind,
+           badge_number = excluded.badge_number,
+           body = excluded.body,
+           images_json = excluded.images_json,
+           status = excluded.status,
+           collapsed = excluded.collapsed,
+           x = excluded.x,
+           y = excluded.y,
+           width = excluded.width,
+           anchor_offset_y = excluded.anchor_offset_y,
+           needs_layout = excluded.needs_layout,
+           layout_updated_at = excluded.layout_updated_at,
+           updated_at = excluded.updated_at,
+           deleted_at = NULL`,
+        params
       );
-      hasContentChange = true;
     }
   }
 
+  const deletedCardIds: string[] = [];
+  for (const prev of existingCards) {
+    if (prev.deleted_at === null && !nextCardIds.has(prev.id)) {
+      deletedCardIds.push(prev.id);
+      hasContentChange = true;
+    }
+  }
+  await executeBatchSoftDelete(db, 'cards', deletedCardIds, now);
+
+  // 3. 收集需要 upsert 的 edges
+  const edgeRowsToUpsert: unknown[][] = [];
   for (const edge of annotations.edges) {
     nextEdgeIds.add(edge.id);
     const prev = edgeMap.get(edge.id);
-    if (!prev) {
-      const createdAt = edge.createdAt ?? now;
-      await db.execute(
-        `INSERT INTO edges
-           (id, book_id, source_card_id, target_card_id, color, created_at, updated_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL)`,
-        [edge.id, bookId, edge.source, edge.target, edge.color ?? null, createdAt, now]
-      );
-      hasContentChange = true;
-    } else if (edgeChanged(prev, edge)) {
-      await db.execute(
-        `UPDATE edges SET
-           source_card_id = $1, target_card_id = $2, color = $3,
-           updated_at = $4, deleted_at = NULL
-         WHERE id = $5`,
-        [edge.source, edge.target, edge.color ?? null, now, edge.id]
-      );
+    if (!prev || edgeChanged(prev, edge)) {
+      const createdAt = prev ? prev.created_at : (edge.createdAt ?? now);
+      edgeRowsToUpsert.push([
+        edge.id,
+        bookId,
+        edge.source,
+        edge.target,
+        edge.color ?? null,
+        createdAt,
+        now,
+      ]);
       hasContentChange = true;
     }
   }
 
+  if (edgeRowsToUpsert.length > 0) {
+    const COLS = 7;
+    const CHUNK = 100;
+    for (let i = 0; i < edgeRowsToUpsert.length; i += CHUNK) {
+      const slice = edgeRowsToUpsert.slice(i, i + CHUNK);
+      const params: unknown[] = [];
+      const valuesSql = slice
+        .map((row, rIdx) => {
+          const base = rIdx * COLS;
+          params.push(...row);
+          const ph = Array.from({ length: COLS }, (_, cIdx) => `$${base + cIdx + 1}`).join(', ');
+          return `(${ph}, NULL)`;
+        })
+        .join(', ');
+      await db.execute(
+        `INSERT INTO edges
+           (id, book_id, source_card_id, target_card_id, color, created_at, updated_at, deleted_at)
+         VALUES ${valuesSql}
+         ON CONFLICT(id) DO UPDATE SET
+           source_card_id = excluded.source_card_id,
+           target_card_id = excluded.target_card_id,
+           color = excluded.color,
+           updated_at = excluded.updated_at,
+           deleted_at = NULL`,
+        params
+      );
+    }
+  }
+
+  const deletedEdgeIds: string[] = [];
   for (const prev of existingEdges) {
     if (prev.deleted_at === null && !nextEdgeIds.has(prev.id)) {
-      await db.execute(
-        'UPDATE edges SET deleted_at = $1, updated_at = $1 WHERE id = $2',
-        [now, prev.id]
-      );
+      deletedEdgeIds.push(prev.id);
       hasContentChange = true;
     }
   }
+  await executeBatchSoftDelete(db, 'edges', deletedEdgeIds, now);
 
   if (hasContentChange) {
     emitLocalDataChange('content', bookId);

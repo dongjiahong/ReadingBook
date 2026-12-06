@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -30,19 +30,36 @@ import {
 } from 'lucide-react';
 import { AnchorMinimap } from './components/AnchorMinimap';
 import { AnnotationCard } from './components/AnnotationCard';
-import { AnnotationDrawer } from './components/AnnotationDrawer';
 import { BookPane } from './components/BookPane';
-import { GalleryModal } from './components/GalleryModal';
 import { ANCHOR_COLORS } from './components/SelectionPopover';
-import { ImageAnnotatorModal } from './components/ImageAnnotatorModal';
-import { SearchModal, type SearchResultAction } from './components/SearchModal';
+import type { SearchResultAction } from './components/SearchModal';
 import { SyncStatusBadge } from './components/SyncStatusBadge';
-import { TtsPlayerBar } from './components/TtsPlayerBar';
 import {
   BookToCanvasBridge,
   type MidLineRoutingMode,
 } from './components/BookToCanvasBridge';
-import { PdfBookPane, type PdfSource } from './components/PdfBookPane';
+import type { PdfSource } from './components/PdfBookPane';
+
+const AnnotationDrawer = lazy(() =>
+  import('./components/AnnotationDrawer').then((m) => ({ default: m.AnnotationDrawer }))
+);
+const GalleryModal = lazy(() =>
+  import('./components/GalleryModal').then((m) => ({ default: m.GalleryModal }))
+);
+const ImageAnnotatorModal = lazy(() =>
+  import('./components/ImageAnnotatorModal').then((m) => ({
+    default: m.ImageAnnotatorModal,
+  }))
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
+const TtsPlayerBar = lazy(() =>
+  import('./components/TtsPlayerBar').then((m) => ({ default: m.TtsPlayerBar }))
+);
+const PdfBookPane = lazy(() =>
+  import('./components/PdfBookPane').then((m) => ({ default: m.PdfBookPane }))
+);
 import type {
   AnchorColor,
   AnnotationCardItem,
@@ -65,6 +82,7 @@ import {
   type SyncRuntimeSnapshot,
 } from './services/sync';
 import { EpubImageLoader, parseEpubFile } from './utils/epubLoader';
+import { loadParsedEpubCached } from './utils/epubParseCache';
 import {
   loadEpubImageDims,
   saveEpubImageDims,
@@ -1469,7 +1487,7 @@ export default function ReaderView({
           // archive never gets copied into the webview heap.
           const source = { diskPath: book.filePath };
           const [parsed, cachedDims] = await Promise.all([
-            parseEpubFile(source),
+            loadParsedEpubCached(book.id, book.fileSha256, () => parseEpubFile(source)),
             loadEpubImageDims(book.id),
           ]);
           if (cancelled) return;
@@ -2828,15 +2846,17 @@ export default function ReaderView({
       )}
 
       {showReviewDrawer && (
-        <AnnotationDrawer
-          anchors={anchors}
-          cards={cards}
-          paragraphs={paragraphs}
-          onClose={() => setShowReviewDrawer(false)}
-          onSelect={(action) => {
-            handleSearchSelect(action);
-          }}
-        />
+        <Suspense fallback={null}>
+          <AnnotationDrawer
+            anchors={anchors}
+            cards={cards}
+            paragraphs={paragraphs}
+            onClose={() => setShowReviewDrawer(false)}
+            onSelect={(action) => {
+              handleSearchSelect(action);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Outer fixed-size container hosts the screen-sized SVG bridge */}
@@ -2867,25 +2887,27 @@ export default function ReaderView({
               }
             >
               {docFormat === 'pdf' && pdfSource ? (
-                <PdfBookPane
-                  source={pdfSource}
-                  scale={pdfScale}
-                  containerWidth={bookWidth}
-                  anchors={anchors}
-                  activeAnchorId={activeAnchorId}
-                  selectedCardId={selectedCardId}
-                  isDraggingWireToBook={Boolean(draggingWire && draggingWire.mode === 'to-book')}
-                  cropMode={pdfCropMode}
-                  onExitCropMode={() => setPdfCropMode(false)}
-                  scrollContainerRef={unifiedScrollRef}
-                  onScroll={handleScroll}
-                  onPageRendered={bumpSync}
-                  onCreatePdfAnnotation={handleCreatePdfAnnotation}
-                  onCreatePdfCropCard={handleCreatePdfCropCard}
-                  onClickAnchor={handleClickBookAnchor}
-                  onPreviewImage={handlePreviewBlob}
-                  onOutline={setToc}
-                />
+                <Suspense fallback={<div className="book-loading-placeholder">正在加载 PDF 渲染引擎…</div>}>
+                  <PdfBookPane
+                    source={pdfSource}
+                    scale={pdfScale}
+                    containerWidth={bookWidth}
+                    anchors={anchors}
+                    activeAnchorId={activeAnchorId}
+                    selectedCardId={selectedCardId}
+                    isDraggingWireToBook={Boolean(draggingWire && draggingWire.mode === 'to-book')}
+                    cropMode={pdfCropMode}
+                    onExitCropMode={() => setPdfCropMode(false)}
+                    scrollContainerRef={unifiedScrollRef}
+                    onScroll={handleScroll}
+                    onPageRendered={bumpSync}
+                    onCreatePdfAnnotation={handleCreatePdfAnnotation}
+                    onCreatePdfCropCard={handleCreatePdfCropCard}
+                    onClickAnchor={handleClickBookAnchor}
+                    onPreviewImage={handlePreviewBlob}
+                    onOutline={setToc}
+                  />
+                </Suspense>
               ) : (
                 <BookPane
                   paragraphs={paragraphs}
@@ -3234,74 +3256,86 @@ export default function ReaderView({
           );
         })()}
 
-      <SearchModal
-        open={showSearch}
-        currentBookId={book.id}
-        currentBookTitle={bookTitle || book.title}
-        paragraphs={paragraphs}
-        anchors={anchors}
-        cards={cards}
-        onClose={() => setShowSearch(false)}
-        onSelect={handleSearchSelect}
-      />
+      {showSearch && (
+        <Suspense fallback={null}>
+          <SearchModal
+            open={showSearch}
+            currentBookId={book.id}
+            currentBookTitle={bookTitle || book.title}
+            paragraphs={paragraphs}
+            anchors={anchors}
+            cards={cards}
+            onClose={() => setShowSearch(false)}
+            onSelect={handleSearchSelect}
+          />
+        </Suspense>
+      )}
 
-      <GalleryModal
-        open={showGallery}
-        bookTitle={bookTitle || book.title}
-        anchors={anchors}
-        cards={cards}
-        paragraphs={paragraphs}
-        onClose={() => setShowGallery(false)}
-        onJump={handleSearchSelect}
-      />
+      {showGallery && (
+        <Suspense fallback={null}>
+          <GalleryModal
+            open={showGallery}
+            bookTitle={bookTitle || book.title}
+            anchors={anchors}
+            cards={cards}
+            paragraphs={paragraphs}
+            onClose={() => setShowGallery(false)}
+            onJump={handleSearchSelect}
+          />
+        </Suspense>
+      )}
 
-      <TtsPlayerBar
-        open={showTts}
-        bookId={book.id}
-        bookTitle={bookTitle || book.title}
-        initialLocator={book.ttsLocator}
-        paragraphs={paragraphs}
-        getCurrentVisibleParagraphId={() => {
-          const el = unifiedScrollRef.current;
-          const bookEl = bookStickyRef.current;
-          if (!el || !bookEl) return null;
-          const top = el.getBoundingClientRect().top;
-          const nodes = bookEl.querySelectorAll<HTMLElement>('[data-paragraph-id]');
-          for (let i = 0; i < nodes.length; i += 1) {
-            if (nodes[i].getBoundingClientRect().bottom > top + 12) {
-              return nodes[i].dataset.paragraphId ?? null;
-            }
-          }
-          return null;
-        }}
-        onClose={() => {
-          setShowTts(false);
-          setTtsParagraphId(null);
-        }}
-        onLocate={() => {
-          ttsAutoFollowRef.current = true;
-        }}
-        onActiveParagraphChange={(pid) => {
-          setTtsParagraphId(pid);
-          if (pid && ttsAutoFollowRef.current) {
-            const target = bookStickyRef.current?.querySelector<HTMLElement>(
-              `[data-paragraph-id="${pid}"]`
-            );
-            const scroller = unifiedScrollRef.current;
-            if (target && scroller) {
-              const offset =
-                target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-              ttsScrollLockUntilRef.current = Date.now() + 800;
-              scroller.scrollTo({
-                top: Math.max(0, scroller.scrollTop + offset - 80),
-                left: scroller.scrollLeft,
-                behavior: 'smooth',
-              });
-              bumpSync();
-            }
-          }
-        }}
-      />
+      {showTts && (
+        <Suspense fallback={null}>
+          <TtsPlayerBar
+            open={showTts}
+            bookId={book.id}
+            bookTitle={bookTitle || book.title}
+            initialLocator={book.ttsLocator}
+            paragraphs={paragraphs}
+            getCurrentVisibleParagraphId={() => {
+              const el = unifiedScrollRef.current;
+              const bookEl = bookStickyRef.current;
+              if (!el || !bookEl) return null;
+              const top = el.getBoundingClientRect().top;
+              const nodes = bookEl.querySelectorAll<HTMLElement>('[data-paragraph-id]');
+              for (let i = 0; i < nodes.length; i += 1) {
+                if (nodes[i].getBoundingClientRect().bottom > top + 12) {
+                  return nodes[i].dataset.paragraphId ?? null;
+                }
+              }
+              return null;
+            }}
+            onClose={() => {
+              setShowTts(false);
+              setTtsParagraphId(null);
+            }}
+            onLocate={() => {
+              ttsAutoFollowRef.current = true;
+            }}
+            onActiveParagraphChange={(pid) => {
+              setTtsParagraphId(pid);
+              if (pid && ttsAutoFollowRef.current) {
+                const target = bookStickyRef.current?.querySelector<HTMLElement>(
+                  `[data-paragraph-id="${pid}"]`
+                );
+                const scroller = unifiedScrollRef.current;
+                if (target && scroller) {
+                  const offset =
+                    target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+                  ttsScrollLockUntilRef.current = Date.now() + 800;
+                  scroller.scrollTo({
+                    top: Math.max(0, scroller.scrollTop + offset - 80),
+                    left: scroller.scrollLeft,
+                    behavior: 'smooth',
+                  });
+                  bumpSync();
+                }
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {desktopToast && (
         <div className="desktop-toast" role="status" aria-live="polite">
@@ -3340,12 +3374,14 @@ export default function ReaderView({
 
       {/* Built-in Image Annotator Modal (arrows, rectangles, text) */}
       {annotatingImage && (
-        <ImageAnnotatorModal
-          imageUrl={annotatingImage.url}
-          defaultShowShortcuts={settings.showAnnotatorShortcuts !== false}
-          onCancel={handleCloseAnnotator}
-          onSave={handleSaveAnnotatedImage}
-        />
+        <Suspense fallback={null}>
+          <ImageAnnotatorModal
+            imageUrl={annotatingImage.url}
+            defaultShowShortcuts={settings.showAnnotatorShortcuts !== false}
+            onCancel={handleCloseAnnotator}
+            onSave={handleSaveAnnotatedImage}
+          />
+        </Suspense>
       )}
 
       {/* Floating Image Preview (transparent backdrop, direct annotate entry) */}

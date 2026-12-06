@@ -45,36 +45,45 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 
 /// Size of a book file, used by the range reader to seek the zip directory.
 #[tauri::command]
-fn book_file_size(app: AppHandle, path: String) -> Result<u64, String> {
+async fn book_file_size(app: AppHandle, path: String) -> Result<u64, String> {
   let file = resolve_library_path(&app, &path)?;
-  fs::metadata(file)
-    .map(|meta| meta.len())
-    .map_err(|err| err.to_string())
+  tauri::async_runtime::spawn_blocking(move || {
+    fs::metadata(file)
+      .map(|meta| meta.len())
+      .map_err(|err| err.to_string())
+  })
+  .await
+  .map_err(|err| err.to_string())?
 }
 
-/// Reads a byte range from a book file. Returning raw bytes keeps large EPUBs
-/// out of the webview heap: zip.js only pulls the entries it needs.
+/// Reads a byte range from a book file asynchronously on the blocking thread pool.
+/// Returning raw bytes keeps large EPUBs/PDFs out of the webview heap and never blocks IPC.
 #[tauri::command]
-fn read_book_range(
+async fn read_book_range(
   app: AppHandle,
   path: String,
   offset: u64,
   length: usize,
 ) -> Result<Response, String> {
-  let path = resolve_library_path(&app, &path)?;
-  let mut file = File::open(&path).map_err(|err| err.to_string())?;
-  let total = file.metadata().map_err(|err| err.to_string())?.len();
-  if offset >= total {
-    return Ok(Response::new(Vec::new()));
-  }
-  let end = offset.saturating_add(length as u64).min(total);
-  let mut buffer = vec![0u8; (end - offset) as usize];
-  file
-    .seek(SeekFrom::Start(offset))
-    .map_err(|err| err.to_string())?;
-  file
-    .read_exact(&mut buffer)
-    .map_err(|err| err.to_string())?;
+  let resolved = resolve_library_path(&app, &path)?;
+  let buffer = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+    let mut file = File::open(&resolved).map_err(|err| err.to_string())?;
+    let total = file.metadata().map_err(|err| err.to_string())?.len();
+    if offset >= total {
+      return Ok(Vec::new());
+    }
+    let end = offset.saturating_add(length as u64).min(total);
+    let mut buf = vec![0u8; (end - offset) as usize];
+    file
+      .seek(SeekFrom::Start(offset))
+      .map_err(|err| err.to_string())?;
+    file
+      .read_exact(&mut buf)
+      .map_err(|err| err.to_string())?;
+    Ok(buf)
+  })
+  .await
+  .map_err(|err| err.to_string())??;
   Ok(Response::new(buffer))
 }
 

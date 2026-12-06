@@ -1,10 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import MobileReaderView from './MobileReaderView';
-import ReaderView from './ReaderView';
 import { ShelfView } from './components/ShelfView';
-import { SettingsPanel } from './components/SettingsPanel';
-import { SyncModal } from './components/SyncModal';
 import {
   deleteBookRecord,
   listBooks,
@@ -30,9 +26,19 @@ import {
 } from './services/sync';
 import type { BookRecord, ReaderSettings } from './types';
 import { useBackHandler } from './utils/backStack';
+import { invalidateEpubParseCache } from './utils/epubParseCache';
 import { cleanupOrphanImages, deleteStoredImage } from './utils/imageStore';
 import { isMacDesktopRuntime, useIsMobileLayout } from './utils/platform';
 import { resolveReaderTheme, useSystemTheme } from './utils/theme';
+
+const ReaderView = lazy(() => import('./ReaderView'));
+const MobileReaderView = lazy(() => import('./MobileReaderView'));
+const SettingsPanel = lazy(() =>
+  import('./components/SettingsPanel').then((m) => ({ default: m.SettingsPanel }))
+);
+const SyncModal = lazy(() =>
+  import('./components/SyncModal').then((m) => ({ default: m.SyncModal }))
+);
 
 const DEFAULT_SETTINGS: ReaderSettings = {
   theme: 'system',
@@ -249,6 +255,7 @@ export default function App() {
       }
       await deleteBookFromDisk(book);
       await deleteBookRecord(book.id);
+      void invalidateEpubParseCache(book.id);
       if (activeBookId === book.id) setActiveBookId(null);
       await refreshBooks();
     } catch (err) {
@@ -283,46 +290,48 @@ export default function App() {
       }`}
     >
       {activeBook ? (
-        isMobile ? (
-          <MobileReaderView
-            key={activeBook.id}
-            book={activeBook}
-            settings={settings}
-            syncRuntime={syncRuntime}
-            onBack={() => {
-              setActiveBookId(null);
-              flushPendingSyncNow();
-              void refreshBooks();
-            }}
-            onSwitchBook={(bookId) => {
-              const target = books.find((item) => item.id === bookId);
-              if (target) void handleOpenBook(target);
-            }}
-            onOpenSettings={() => setShowSettings(true)}
-            onOpenSync={() => setShowSync(true)}
-            onProgress={handleProgress}
-          />
-        ) : (
-          <ReaderView
-            key={activeBook.id}
-            book={activeBook}
-            settings={settings}
-            syncRuntime={syncRuntime}
-            onBack={() => {
-              setActiveBookId(null);
-              flushPendingSyncNow();
-              void refreshBooks();
-            }}
-            onSwitchBook={(bookId) => {
-              const target = books.find((item) => item.id === bookId);
-              if (target) void handleOpenBook(target);
-            }}
-            onOpenSettings={() => setShowSettings(true)}
-            onOpenSync={() => setShowSync(true)}
-            onSettingsChange={updateSettings}
-            onProgress={handleProgress}
-          />
-        )
+        <Suspense fallback={<div className="app-loading-fallback" />}>
+          {isMobile ? (
+            <MobileReaderView
+              key={activeBook.id}
+              book={activeBook}
+              settings={settings}
+              syncRuntime={syncRuntime}
+              onBack={() => {
+                setActiveBookId(null);
+                flushPendingSyncNow();
+                void refreshBooks();
+              }}
+              onSwitchBook={(bookId) => {
+                const target = books.find((item) => item.id === bookId);
+                if (target) void handleOpenBook(target);
+              }}
+              onOpenSettings={() => setShowSettings(true)}
+              onOpenSync={() => setShowSync(true)}
+              onProgress={handleProgress}
+            />
+          ) : (
+            <ReaderView
+              key={activeBook.id}
+              book={activeBook}
+              settings={settings}
+              syncRuntime={syncRuntime}
+              onBack={() => {
+                setActiveBookId(null);
+                flushPendingSyncNow();
+                void refreshBooks();
+              }}
+              onSwitchBook={(bookId) => {
+                const target = books.find((item) => item.id === bookId);
+                if (target) void handleOpenBook(target);
+              }}
+              onOpenSettings={() => setShowSettings(true)}
+              onOpenSync={() => setShowSync(true)}
+              onSettingsChange={updateSettings}
+              onProgress={handleProgress}
+            />
+          )}
+        </Suspense>
       ) : (
         <ShelfView
           books={books}
@@ -340,23 +349,31 @@ export default function App() {
         />
       )}
 
-      <SettingsPanel
-        open={showSettings}
-        settings={settings}
-        resolvedTheme={resolvedTheme}
-        onClose={() => setShowSettings(false)}
-        onChange={updateSettings}
-        defaults={DEFAULT_SETTINGS}
-      />
+      {showSettings && (
+        <Suspense fallback={null}>
+          <SettingsPanel
+            open={showSettings}
+            settings={settings}
+            resolvedTheme={resolvedTheme}
+            onClose={() => setShowSettings(false)}
+            onChange={updateSettings}
+            defaults={DEFAULT_SETTINGS}
+          />
+        </Suspense>
+      )}
 
-      <SyncModal
-        open={showSync}
-        onClose={() => setShowSync(false)}
-        onSynced={() => {
-          void refreshBooks();
-          void runOrphanImageCleanup(60_000);
-        }}
-      />
+      {showSync && (
+        <Suspense fallback={null}>
+          <SyncModal
+            open={showSync}
+            onClose={() => setShowSync(false)}
+            onSynced={() => {
+              void refreshBooks();
+              void runOrphanImageCleanup(60_000);
+            }}
+          />
+        </Suspense>
+      )}
 
       {pendingDelete && (
         <div className="settings-backdrop" onClick={() => setPendingDelete(null)}>

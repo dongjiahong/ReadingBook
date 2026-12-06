@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -15,16 +15,33 @@ import {
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { AnchorMinimap } from './components/AnchorMinimap';
-import { AnnotationDrawer } from './components/AnnotationDrawer';
 import { BookPane } from './components/BookPane';
-import { GalleryModal } from './components/GalleryModal';
-import { ImageAnnotatorModal } from './components/ImageAnnotatorModal';
 import { MobileNoteSheet } from './components/MobileNoteSheet';
 import type { LinkableCardOption } from './components/MobileSelectionDock';
-import { PdfBookPane, type PdfSource } from './components/PdfBookPane';
-import { SearchModal, type SearchResultAction } from './components/SearchModal';
+import type { PdfSource } from './components/PdfBookPane';
+import type { SearchResultAction } from './components/SearchModal';
 import { SyncStatusBadge } from './components/SyncStatusBadge';
-import { TtsPlayerBar } from './components/TtsPlayerBar';
+
+const AnnotationDrawer = lazy(() =>
+  import('./components/AnnotationDrawer').then((m) => ({ default: m.AnnotationDrawer }))
+);
+const GalleryModal = lazy(() =>
+  import('./components/GalleryModal').then((m) => ({ default: m.GalleryModal }))
+);
+const ImageAnnotatorModal = lazy(() =>
+  import('./components/ImageAnnotatorModal').then((m) => ({
+    default: m.ImageAnnotatorModal,
+  }))
+);
+const PdfBookPane = lazy(() =>
+  import('./components/PdfBookPane').then((m) => ({ default: m.PdfBookPane }))
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
+const TtsPlayerBar = lazy(() =>
+  import('./components/TtsPlayerBar').then((m) => ({ default: m.TtsPlayerBar }))
+);
 import { loadAnnotations, saveAnnotations } from './services/db';
 import {
   subscribeRemoteSyncUpdates,
@@ -50,6 +67,7 @@ import {
   type ImageDimsMap,
 } from './utils/epubDimsCache';
 import { EpubImageLoader, parseEpubFile } from './utils/epubLoader';
+import { loadParsedEpubCached } from './utils/epubParseCache';
 import { useBackHandler } from './utils/backStack';
 import {
   createFullImageUrl,
@@ -307,7 +325,7 @@ export default function MobileReaderView({
         } else {
           const source = { diskPath: book.filePath };
           const [parsed, cachedDims] = await Promise.all([
-            parseEpubFile(source),
+            loadParsedEpubCached(book.id, book.fileSha256, () => parseEpubFile(source)),
             loadEpubImageDims(book.id),
           ]);
           if (cancelled) return;
@@ -1255,32 +1273,34 @@ export default function MobileReaderView({
             }
           >
             {docFormat === 'pdf' && pdfSource ? (
-              <PdfBookPane
-                source={pdfSource}
-                scale={1}
-                containerWidth={viewportWidth}
-                anchors={anchors}
-                activeAnchorId={activeAnchorId}
-                selectedCardId={null}
-                isDraggingWireToBook={false}
-                selectionMode="dock"
-                recentCards={recentCards}
-                cropMode={cropMode}
-                onExitCropMode={() => setCropMode(false)}
-                scrollContainerRef={scrollRef}
-                onScroll={handleScroll}
-                onPageRendered={() => {}}
-                onCreatePdfAnnotation={handleCreatePdfAnnotation}
-                onCreatePdfCropCard={(draft) => {
-                  void handleCreatePdfCropCard(draft);
-                }}
-                onClickAnchor={(anchor) => {
-                  setActiveAnchorId(anchor.id);
-                  setSheetAnchorId(anchor.id);
-                }}
-                onPreviewImage={handlePreviewBlob}
-                onOutline={setToc}
-              />
+              <Suspense fallback={<div className="book-loading-placeholder">正在加载 PDF 渲染引擎…</div>}>
+                <PdfBookPane
+                  source={pdfSource}
+                  scale={1}
+                  containerWidth={viewportWidth}
+                  anchors={anchors}
+                  activeAnchorId={activeAnchorId}
+                  selectedCardId={null}
+                  isDraggingWireToBook={false}
+                  selectionMode="dock"
+                  recentCards={recentCards}
+                  cropMode={cropMode}
+                  onExitCropMode={() => setCropMode(false)}
+                  scrollContainerRef={scrollRef}
+                  onScroll={handleScroll}
+                  onPageRendered={() => {}}
+                  onCreatePdfAnnotation={handleCreatePdfAnnotation}
+                  onCreatePdfCropCard={(draft) => {
+                    void handleCreatePdfCropCard(draft);
+                  }}
+                  onClickAnchor={(anchor) => {
+                    setActiveAnchorId(anchor.id);
+                    setSheetAnchorId(anchor.id);
+                  }}
+                  onPreviewImage={handlePreviewBlob}
+                  onOutline={setToc}
+                />
+              </Suspense>
             ) : (
               <BookPane
                 paragraphs={paragraphs}
@@ -1323,39 +1343,43 @@ export default function MobileReaderView({
         </div>
       </div>
 
-      <TtsPlayerBar
-        open={showTts}
-        bookId={book.id}
-        bookTitle={bookTitle || book.title}
-        initialLocator={book.ttsLocator}
-        paragraphs={paragraphs}
-        getCurrentVisibleParagraphId={() => {
-          const scroller = scrollRef.current;
-          const host = contentHostRef.current;
-          if (!scroller || !host) return null;
-          const top = scroller.getBoundingClientRect().top;
-          const nodes = host.querySelectorAll<HTMLElement>('[data-paragraph-id]');
-          for (let i = 0; i < nodes.length; i += 1) {
-            if (nodes[i].getBoundingClientRect().bottom > top + 12) {
-              return nodes[i].dataset.paragraphId ?? null;
-            }
-          }
-          return null;
-        }}
-        onClose={() => {
-          setShowTts(false);
-          setTtsParagraphId(null);
-        }}
-        onLocate={() => {
-          ttsAutoFollowRef.current = true;
-        }}
-        onActiveParagraphChange={(pid) => {
-          setTtsParagraphId(pid);
-          if (pid && ttsAutoFollowRef.current) {
-            scrollToSelector(`[data-paragraph-id="${pid}"]`, { flash: false });
-          }
-        }}
-      />
+      {showTts && (
+        <Suspense fallback={null}>
+          <TtsPlayerBar
+            open={showTts}
+            bookId={book.id}
+            bookTitle={bookTitle || book.title}
+            initialLocator={book.ttsLocator}
+            paragraphs={paragraphs}
+            getCurrentVisibleParagraphId={() => {
+              const scroller = scrollRef.current;
+              const host = contentHostRef.current;
+              if (!scroller || !host) return null;
+              const top = scroller.getBoundingClientRect().top;
+              const nodes = host.querySelectorAll<HTMLElement>('[data-paragraph-id]');
+              for (let i = 0; i < nodes.length; i += 1) {
+                if (nodes[i].getBoundingClientRect().bottom > top + 12) {
+                  return nodes[i].dataset.paragraphId ?? null;
+                }
+              }
+              return null;
+            }}
+            onClose={() => {
+              setShowTts(false);
+              setTtsParagraphId(null);
+            }}
+            onLocate={() => {
+              ttsAutoFollowRef.current = true;
+            }}
+            onActiveParagraphChange={(pid) => {
+              setTtsParagraphId(pid);
+              if (pid && ttsAutoFollowRef.current) {
+                scrollToSelector(`[data-paragraph-id="${pid}"]`, { flash: false });
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       <nav className="mobile-bottom-bar" aria-label="阅读工具栏">
         <button
@@ -1465,13 +1489,15 @@ export default function MobileReaderView({
             className="mobile-drawer-host"
             onClick={(e) => e.stopPropagation()}
           >
-            <AnnotationDrawer
-              anchors={anchors}
-              cards={cards}
-              paragraphs={paragraphs}
-              onClose={() => setShowReviewDrawer(false)}
-              onSelect={handleSearchSelect}
-            />
+            <Suspense fallback={null}>
+              <AnnotationDrawer
+                anchors={anchors}
+                cards={cards}
+                paragraphs={paragraphs}
+                onClose={() => setShowReviewDrawer(false)}
+                onSelect={handleSearchSelect}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -1494,26 +1520,34 @@ export default function MobileReaderView({
         onPreviewImage={(cardId, img) => void handlePreviewCardImage(cardId, img)}
       />
 
-      <SearchModal
-        open={showSearch}
-        currentBookId={book.id}
-        currentBookTitle={bookTitle || book.title}
-        paragraphs={paragraphs}
-        anchors={anchors}
-        cards={cards}
-        onClose={() => setShowSearch(false)}
-        onSelect={handleSearchSelect}
-      />
+      {showSearch && (
+        <Suspense fallback={null}>
+          <SearchModal
+            open={showSearch}
+            currentBookId={book.id}
+            currentBookTitle={bookTitle || book.title}
+            paragraphs={paragraphs}
+            anchors={anchors}
+            cards={cards}
+            onClose={() => setShowSearch(false)}
+            onSelect={handleSearchSelect}
+          />
+        </Suspense>
+      )}
 
-      <GalleryModal
-        open={showGallery}
-        bookTitle={bookTitle || book.title}
-        anchors={anchors}
-        cards={cards}
-        paragraphs={paragraphs}
-        onClose={() => setShowGallery(false)}
-        onJump={handleSearchSelect}
-      />
+      {showGallery && (
+        <Suspense fallback={null}>
+          <GalleryModal
+            open={showGallery}
+            bookTitle={bookTitle || book.title}
+            anchors={anchors}
+            cards={cards}
+            paragraphs={paragraphs}
+            onClose={() => setShowGallery(false)}
+            onJump={handleSearchSelect}
+          />
+        </Suspense>
+      )}
 
       {remoteProgressPrompt && (
         <div className="sync-progress-toast is-mobile" role="status" aria-live="polite">
@@ -1615,12 +1649,14 @@ export default function MobileReaderView({
       )}
 
       {annotatingImage && (
-        <ImageAnnotatorModal
-          imageUrl={annotatingImage.url}
-          defaultShowShortcuts={false}
-          onCancel={closeAnnotator}
-          onSave={handleSaveAnnotatedImage}
-        />
+        <Suspense fallback={null}>
+          <ImageAnnotatorModal
+            imageUrl={annotatingImage.url}
+            defaultShowShortcuts={false}
+            onCancel={closeAnnotator}
+            onSave={handleSaveAnnotatedImage}
+          />
+        </Suspense>
       )}
     </div>
   );
