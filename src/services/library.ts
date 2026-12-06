@@ -19,14 +19,14 @@ export function isDesktop(): boolean {
 
 // pdf.js is ~1MB of JS; only pull it in when a PDF is actually inspected so
 // the bookshelf stays light.
-type PdfModule = typeof import('pdfjs-dist');
+type PdfModule = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 let pdfModulePromise: Promise<PdfModule> | null = null;
 
 function loadPdfjs(): Promise<PdfModule> {
   if (!pdfModulePromise) {
-    pdfModulePromise = import('pdfjs-dist').then((module) => {
+    pdfModulePromise = import('pdfjs-dist/legacy/build/pdf.mjs').then((module) => {
       module.GlobalWorkerOptions.workerSrc = new URL(
-        'pdfjs-dist/build/pdf.worker.min.mjs',
+        'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
         import.meta.url
       ).toString();
       return module;
