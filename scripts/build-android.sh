@@ -94,11 +94,24 @@ fi
 echo "[STEP] Syncing Android native TTS media overlay..."
 bash "$ROOT_DIR/scripts/sync-android-overlay.sh"
 
-# 3.6 Sync Android launcher icons only when missing or readingbook.png changed
-ANDROID_ICON_CHECK="$ROOT_DIR/src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
-if [[ -f "$ROOT_DIR/readingbook.png" ]] && [[ ! -f "$ANDROID_ICON_CHECK" || "$ROOT_DIR/readingbook.png" -nt "$ANDROID_ICON_CHECK" ]]; then
-  echo "[STEP] Syncing Android launcher icons from readingbook.png..."
-  npx tauri icon "$ROOT_DIR/readingbook.png" >/dev/null
+# 3.6 Sync Android launcher icons from src-tauri/icons/android into gen/android res
+ANDROID_ICONS_SRC="$ROOT_DIR/src-tauri/icons/android"
+ANDROID_RES_DIR="$ROOT_DIR/src-tauri/gen/android/app/src/main/res"
+if [[ ! -d "$ANDROID_ICONS_SRC" ]]; then
+  ICON_SOURCE="$ROOT_DIR/src-tauri/icons/icon.png"
+  [[ ! -f "$ICON_SOURCE" ]] && ICON_SOURCE="$ROOT_DIR/readingbook.png"
+  if [[ -f "$ICON_SOURCE" ]]; then
+    echo "[STEP] Generating Android launcher icons from $ICON_SOURCE..."
+    npx tauri icon "$ICON_SOURCE" >/dev/null
+  fi
+fi
+
+if [[ -d "$ANDROID_ICONS_SRC" && -d "$ANDROID_RES_DIR" ]]; then
+  echo "[STEP] Syncing Android launcher icons into $ANDROID_RES_DIR..."
+  cp -R "$ANDROID_ICONS_SRC"/* "$ANDROID_RES_DIR/"
+  # Remove default Tauri init green-grid drawables so adaptive icons use @color/ic_launcher_background
+  rm -f "$ANDROID_RES_DIR/drawable/ic_launcher_background.xml" \
+        "$ANDROID_RES_DIR/drawable-v24/ic_launcher_foreground.xml"
 fi
 
 # 4. Build arm64 release APK

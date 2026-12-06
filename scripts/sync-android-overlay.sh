@@ -52,6 +52,13 @@ service_block = """        <service
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />"""
 
+if 'android:roundIcon=' not in manifest and 'android:icon="@mipmap/ic_launcher"' in manifest:
+    manifest = manifest.replace(
+        'android:icon="@mipmap/ic_launcher"',
+        'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"',
+        1,
+    )
+
 if 'android:name=".TtsMediaService"' not in manifest:
     manifest = manifest.replace("    </application>", "\n" + service_block + "\n    </application>", 1)
 
