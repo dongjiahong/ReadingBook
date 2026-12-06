@@ -1979,6 +1979,7 @@ export default function ReaderView({
       const target = event.target as HTMLElement;
       if (target.closest('.toc-panel')) return;
       if (target.closest('[data-toc-toggle="true"]')) return;
+      if (target.closest('.search-modal-backdrop')) return;
       setShowToc(false);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1998,6 +1999,7 @@ export default function ReaderView({
       const target = event.target as HTMLElement;
       if (target.closest('.review-drawer')) return;
       if (target.closest('[data-review-toggle="true"]')) return;
+      if (target.closest('.search-modal-backdrop')) return;
       setShowReviewDrawer(false);
     };
     window.addEventListener('keydown', onKeyDown);

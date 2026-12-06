@@ -222,6 +222,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   if (!open) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // 避免中文/日文输入法（IME）选词按 Enter 时误触列表第 0 条命令
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -231,19 +233,33 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((prev) => Math.max(0, prev - 1));
-    } else if (e.key === 'Enter' && results[activeIndex]) {
-      e.preventDefault();
-      const chosen = results[activeIndex].action;
-      onClose();
-      if (chosen.kind === 'command') chosen.run();
-      else onSelect(chosen);
+    } else if (e.key === 'Enter') {
+      // 若当前焦点在顶部 Tab 按钮上，让按钮自己处理点击，不要误执行列表第 0 项
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.search-modal__tab')) return;
+      if (results[activeIndex]) {
+        e.preventDefault();
+        const chosen = results[activeIndex].action;
+        onClose();
+        if (chosen.kind === 'command') chosen.run();
+        else onSelect(chosen);
+      }
     }
+  };
+
+  const switchScope = (next: SearchScope) => {
+    setScope(next);
+    if (next !== 'commands' && query.trim().startsWith('>')) {
+      setQuery((prev) => prev.replace(/^\s*>\s*/, ''));
+    }
+    requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   return (
     <div
       className="search-modal-backdrop"
       onMouseDown={(e) => {
+        e.stopPropagation();
         if (e.target === e.currentTarget) onClose();
       }}
     >
@@ -282,7 +298,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <button
             type="button"
             className={`search-modal__tab ${scope === 'notes' ? 'is-active' : ''}`}
-            onClick={() => setScope('notes')}
+            onClick={() => switchScope('notes')}
           >
             <StickyNote size={12} />
             <span>本书批注</span>
@@ -290,7 +306,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <button
             type="button"
             className={`search-modal__tab ${scope === 'book' ? 'is-active' : ''}`}
-            onClick={() => setScope('book')}
+            onClick={() => switchScope('book')}
           >
             <FileText size={12} />
             <span>本书原文</span>
@@ -299,7 +315,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <button
               type="button"
               className={`search-modal__tab ${scope === 'all' ? 'is-active' : ''}`}
-              onClick={() => setScope('all')}
+              onClick={() => switchScope('all')}
             >
               <BookOpen size={12} />
               <span>全部书籍批注</span>
@@ -309,7 +325,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <button
               type="button"
               className={`search-modal__tab ${scope === 'commands' ? 'is-active' : ''}`}
-              onClick={() => setScope('commands')}
+              onClick={() => switchScope('commands')}
             >
               <Terminal size={12} />
               <span>快捷命令</span>
@@ -331,7 +347,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 type="button"
                 className={`search-modal__item ${idx === activeIndex ? 'is-active' : ''}`}
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
                   onClose();
                   if (item.action.kind === 'command') item.action.run();
                   else onSelect(item.action);
