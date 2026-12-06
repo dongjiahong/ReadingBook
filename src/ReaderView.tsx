@@ -206,6 +206,41 @@ export default function ReaderView({
   const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
   const [pdfCropMode, setPdfCropMode] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [desktopToast, setDesktopToast] = useState<string | null>(null);
+  const desktopToastTimerRef = useRef<number | null>(null);
+  const ttsAutoFollowRef = useRef(true);
+  const ttsScrollLockUntilRef = useRef(0);
+  const showTtsRef = useRef(showTts);
+  showTtsRef.current = showTts;
+
+  const showDesktopToast = useCallback((msg: string) => {
+    setDesktopToast(msg);
+    if (desktopToastTimerRef.current) window.clearTimeout(desktopToastTimerRef.current);
+    desktopToastTimerRef.current = window.setTimeout(() => {
+      desktopToastTimerRef.current = null;
+      setDesktopToast(null);
+    }, 1600);
+  }, []);
+
+  const flashElement = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    el.classList.remove('jump-flash-highlight');
+    void el.offsetWidth;
+    el.classList.add('jump-flash-highlight');
+    window.setTimeout(() => {
+      el.classList.remove('jump-flash-highlight');
+    }, 1250);
+  }, []);
+
+  useEffect(() => {
+    if (showTts) ttsAutoFollowRef.current = true;
+  }, [showTts]);
+
+  useEffect(() => {
+    return () => {
+      if (desktopToastTimerRef.current) window.clearTimeout(desktopToastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const bookEl = bookStickyRef.current;
@@ -471,7 +506,8 @@ export default function ReaderView({
     setCards(prev.cards);
     setEdges(prev.edges);
     syncHistoryFlags();
-  }, [syncHistoryFlags]);
+    showDesktopToast('已撤销');
+  }, [syncHistoryFlags, showDesktopToast]);
 
   const handleRedo = useCallback(() => {
     const next = redoStackRef.current.pop();
@@ -486,7 +522,8 @@ export default function ReaderView({
     setCards(next.cards);
     setEdges(next.edges);
     syncHistoryFlags();
-  }, [syncHistoryFlags]);
+    showDesktopToast('已重做');
+  }, [syncHistoryFlags, showDesktopToast]);
 
   // 全局快捷键：⌘/Ctrl+K 快速搜索；非输入框焦点时响应 ⌘/Ctrl+Z 撤销与 ⇧⌘Z 重做。
   useEffect(() => {
@@ -567,6 +604,7 @@ export default function ReaderView({
             left: scroller.scrollLeft,
             behavior: 'smooth',
           });
+          flashElement(target);
           bumpSync();
         }
         return;
@@ -576,7 +614,10 @@ export default function ReaderView({
         const target = bookStickyRef.current?.querySelector<HTMLElement>(
           `[data-anchor-id="${action.anchorId}"]`
         );
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          flashElement(target);
+        }
         return;
       }
       // kind === 'card': 展开祖先链并同时聚焦卡片与对应书页锚点
@@ -772,18 +813,22 @@ export default function ReaderView({
     []
   );
 
-  const handleFocusAnchor = useCallback((anchorId: string) => {
-    setActiveAnchorId(anchorId);
-    const bookEl = bookStickyRef.current;
-    if (!bookEl) return;
-    const found = latestAnnotationsRef.current.anchors.find((a) => a.id === anchorId);
-    const targetEl = found
-      ? findAnchorElement(bookEl, found)
-      : bookEl.querySelector<HTMLElement>(`[data-anchor-id="${anchorId}"]`);
-    if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, []);
+  const handleFocusAnchor = useCallback(
+    (anchorId: string) => {
+      setActiveAnchorId(anchorId);
+      const bookEl = bookStickyRef.current;
+      if (!bookEl) return;
+      const found = latestAnnotationsRef.current.anchors.find((a) => a.id === anchorId);
+      const targetEl = found
+        ? findAnchorElement(bookEl, found)
+        : bookEl.querySelector<HTMLElement>(`[data-anchor-id="${anchorId}"]`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        flashElement(targetEl);
+      }
+    },
+    [flashElement]
+  );
 
   const handleDeleteCard = useCallback((cardId: string) => {
     pushUndoSnapshot();
@@ -1991,6 +2036,7 @@ export default function ReaderView({
         left: scroller.scrollLeft,
         behavior: 'auto',
       });
+      flashElement(target);
       bumpSync();
     }
     if (typeof index === 'number') {
@@ -1999,7 +2045,7 @@ export default function ReaderView({
       syncActiveTocIndex();
     }
     setShowToc(false);
-  }, [bumpSync, syncActiveTocIndex]);
+  }, [bumpSync, flashElement, syncActiveTocIndex]);
 
   // Keep the pane width in sync when settings change from the settings dialog.
   useEffect(() => {
@@ -2066,6 +2112,9 @@ export default function ReaderView({
   }, [docFormat, paragraphIndexMap, paragraphs.length]);
 
   const handleScroll = useCallback(() => {
+    if (showTtsRef.current && Date.now() > ttsScrollLockUntilRef.current) {
+      ttsAutoFollowRef.current = false;
+    }
     // 滚动后操作条会错位，直接收起。
     setAnchorActions((prev) => (prev ? null : prev));
     bumpSync();
@@ -3167,6 +3216,7 @@ export default function ReaderView({
                 onClick={() => {
                   void navigator.clipboard?.writeText(anchor.quote).catch(() => {});
                   setAnchorActions(null);
+                  showDesktopToast('已复制原文');
                 }}
               >
                 <Copy size={12} />
@@ -3228,9 +3278,12 @@ export default function ReaderView({
           setShowTts(false);
           setTtsParagraphId(null);
         }}
+        onLocate={() => {
+          ttsAutoFollowRef.current = true;
+        }}
         onActiveParagraphChange={(pid) => {
           setTtsParagraphId(pid);
-          if (pid) {
+          if (pid && ttsAutoFollowRef.current) {
             const target = bookStickyRef.current?.querySelector<HTMLElement>(
               `[data-paragraph-id="${pid}"]`
             );
@@ -3238,6 +3291,7 @@ export default function ReaderView({
             if (target && scroller) {
               const offset =
                 target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+              ttsScrollLockUntilRef.current = Date.now() + 800;
               scroller.scrollTo({
                 top: Math.max(0, scroller.scrollTop + offset - 80),
                 left: scroller.scrollLeft,
@@ -3248,6 +3302,12 @@ export default function ReaderView({
           }
         }}
       />
+
+      {desktopToast && (
+        <div className="desktop-toast" role="status" aria-live="polite">
+          {desktopToast}
+        </div>
+      )}
 
       {remoteProgressPrompt && (
         <div className="sync-progress-toast" role="status" aria-live="polite">

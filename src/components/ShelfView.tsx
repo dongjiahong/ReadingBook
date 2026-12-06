@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   Loader2,
   Plus,
+  Search,
   Settings,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { loadAllBookAnnotations } from '../services/db';
 import { getCoverUrl } from '../services/library';
 import type { SyncRuntimeSnapshot } from '../services/sync';
 import type { BookRecord } from '../types';
 import { SyncStatusBadge } from './SyncStatusBadge';
+
+type ShelfSortKey = 'recent' | 'progress' | 'notes';
 
 interface ShelfViewProps {
   books: BookRecord[];
@@ -50,6 +54,8 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   onOpenSync,
 }) => {
   const [statsByBook, setStatsByBook] = useState<Record<string, BookStats>>({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<ShelfSortKey>('recent');
 
   useEffect(() => {
     if (!desktop || books.length === 0) return;
@@ -78,6 +84,28 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   }, [desktop, books]);
 
   const recentBook = books.find((b) => b.lastOpenedAt !== null) ?? books[0] ?? null;
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? books.filter(
+          (b) =>
+            b.title.toLowerCase().includes(q) ||
+            (b.author ?? '').toLowerCase().includes(q)
+        )
+      : [...books];
+
+    if (sortBy === 'progress') {
+      list.sort((a, b) => (b.progress ?? 0) - (a.progress ?? 0));
+    } else if (sortBy === 'notes') {
+      list.sort(
+        (a, b) =>
+          (statsByBook[b.id]?.cards ?? 0) - (statsByBook[a.id]?.cards ?? 0) ||
+          (statsByBook[b.id]?.anchors ?? 0) - (statsByBook[a.id]?.anchors ?? 0)
+      );
+    }
+    return list;
+  }, [books, searchQuery, sortBy, statsByBook]);
 
   return (
     <div className="shelf">
@@ -137,7 +165,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
         )}
         {error && <div className="shelf__error">{error}</div>}
 
-        {recentBook && (
+        {recentBook && !searchQuery.trim() && (
           <ContinueReadingHero
             book={recentBook}
             stats={statsByBook[recentBook.id]}
@@ -147,12 +175,55 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
 
         {books.length > 0 && (
           <div className="shelf__section-head">
-            <span>全部书籍</span>
+            <span>
+              全部书籍
+              {searchQuery.trim() ? `（匹配 ${filteredBooks.length} 本）` : ''}
+            </span>
+            <div className="shelf__controls">
+              <div className="shelf__search">
+                <Search size={13} className="shelf__search-icon" />
+                <input
+                  type="text"
+                  className="shelf__search-input"
+                  placeholder="筛选书名或作者…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="shelf__search-clear"
+                    title="清空筛选"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+              <div className="shelf__sort" role="group" aria-label="排序方式">
+                {(
+                  [
+                    { id: 'recent', label: '最近' },
+                    { id: 'progress', label: '进度' },
+                    { id: 'notes', label: '笔记' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`shelf__sort-btn ${sortBy === opt.id ? 'is-active' : ''}`}
+                    onClick={() => setSortBy(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
         <div className="shelf__grid">
-          {books.map((book) => (
+          {filteredBooks.map((book) => (
             <BookCard
               key={book.id}
               book={book}
@@ -161,7 +232,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
               onDelete={onDelete}
             />
           ))}
-          {desktop && (
+          {desktop && !searchQuery.trim() && (
             <button
               type="button"
               className="shelf__add-tile"
@@ -173,6 +244,10 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
             </button>
           )}
         </div>
+
+        {books.length > 0 && filteredBooks.length === 0 && (
+          <p className="shelf__hint">没有找到匹配「{searchQuery.trim()}」的书籍。</p>
+        )}
 
         {desktop && books.length === 0 && (
           <p className="shelf__hint">

@@ -508,6 +508,16 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                 placeholder="输入笔记（支持 **加粗**、- 列表、#标签 或粘贴截图）..."
                 onFocus={() => setIsEditing(true)}
                 onBlur={() => setIsEditing(false)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Escape' ||
+                    ((e.metaKey || e.ctrlKey) && e.key === 'Enter')
+                  ) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                  }
+                }}
                 onPaste={handlePaste}
                 onChange={(e) => onChangeBody(id, e.target.value)}
               />

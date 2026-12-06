@@ -34,6 +34,7 @@ interface TtsPlayerBarProps {
   getCurrentVisibleParagraphId?: () => string | null;
   onClose: () => void;
   onActiveParagraphChange?: (paragraphId: string | null) => void;
+  onLocate?: () => void;
 }
 
 const SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 2.0, 2.5];
@@ -56,6 +57,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   getCurrentVisibleParagraphId,
   onClose,
   onActiveParagraphChange,
+  onLocate,
 }) => {
   const sentences = useMemo(
     () => buildSentencesFromParagraphs(paragraphs),
@@ -213,11 +215,21 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   };
 
   const handleLocateCurrent = () => {
+    onLocate?.();
     const idx = findStartIndexForParagraph(getVisibleParaRef.current?.() ?? null);
     if (idx >= 0) {
       void controllerRef.current?.play(idx);
     }
   };
+
+  const handleCycleSpeed = () => {
+    const idx = SPEED_OPTIONS.indexOf(speed);
+    const nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+    setSpeed(nextSpeed);
+    controllerRef.current?.setSpeed(nextSpeed);
+  };
+
+  const formattedSpeed = `${speed.toFixed(2).replace(/\.00$/, '.0')}x`;
 
   const isCollapsed = collapsed && sentences.length > 0;
 
@@ -242,7 +254,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
               title="上一段"
               aria-label="上一段"
               disabled={playState.index <= 0}
-              onClick={() => void controllerRef.current?.prev()}
+              onClick={() => {
+                onLocate?.();
+                void controllerRef.current?.prev();
+              }}
             >
               <SkipBack size={15} />
             </button>
@@ -269,7 +284,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
               title="下一段"
               aria-label="下一段"
               disabled={playState.index + 1 >= playState.total}
-              onClick={() => void controllerRef.current?.next()}
+              onClick={() => {
+                onLocate?.();
+                void controllerRef.current?.next();
+              }}
             >
               <SkipForward size={15} />
             </button>
@@ -285,6 +303,16 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                 <Crosshair size={15} />
               </button>
             )}
+
+            <button
+              type="button"
+              className="tts-bar__mini-speed-btn"
+              title="切换语速"
+              aria-label={`当前语速 ${formattedSpeed}，点击切换`}
+              onClick={handleCycleSpeed}
+            >
+              {formattedSpeed}
+            </button>
 
             <span className="tts-bar__mini-sep" aria-hidden="true" />
 
@@ -342,7 +370,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
           ) : (
             <>
               <div className="tts-bar__sentence" title={playState.sentence?.text}>
-                {playState.sentence?.text ?? '准备就绪'}
+                <span className="tts-bar__sentence-text">
+                  {playState.sentence?.text ?? '准备就绪'}
+                </span>
               </div>
 
               {playState.error && <div className="tts-bar__error">{playState.error}</div>}
@@ -355,7 +385,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                       className="tts-bar__icon-btn"
                       title="上一段"
                       disabled={playState.index <= 0}
-                      onClick={() => void controllerRef.current?.prev()}
+                      onClick={() => {
+                        onLocate?.();
+                        void controllerRef.current?.prev();
+                      }}
                     >
                       <SkipBack size={15} />
                     </button>
@@ -380,7 +413,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                       className="tts-bar__icon-btn"
                       title="下一段"
                       disabled={playState.index + 1 >= playState.total}
-                      onClick={() => void controllerRef.current?.next()}
+                      onClick={() => {
+                        onLocate?.();
+                        void controllerRef.current?.next();
+                      }}
                     >
                       <SkipForward size={15} />
                     </button>
@@ -420,14 +456,9 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                     type="button"
                     className="tts-bar__speed-btn"
                     title="切换语速"
-                    onClick={() => {
-                      const idx = SPEED_OPTIONS.indexOf(speed);
-                      const nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-                      setSpeed(nextSpeed);
-                      controllerRef.current?.setSpeed(nextSpeed);
-                    }}
+                    onClick={handleCycleSpeed}
                   >
-                    {speed.toFixed(2).replace(/\.00$/, '.0')}x
+                    {formattedSpeed}
                   </button>
                 </div>
               </div>

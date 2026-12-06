@@ -41,6 +41,24 @@ function buildSnippet(text: string, query: string): string {
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
 
+function renderHighlightedSnippet(text: string, query: string): React.ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  if (parts.length === 1) return text;
+  const lowerQ = q.toLowerCase();
+  return parts.map((part, idx) =>
+    part.toLowerCase() === lowerQ ? (
+      <mark key={idx} className="search-modal__mark">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+}
+
 export const SearchModal: React.FC<SearchModalProps> = ({
   open,
   currentBookId,
@@ -275,9 +293,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 }}
               >
                 <div className="search-modal__item-main">
-                  <span className="search-modal__item-title">{item.title}</span>
+                  <span className="search-modal__item-title">
+                    {renderHighlightedSnippet(item.title, query)}
+                  </span>
                   {item.subtitle && (
-                    <span className="search-modal__item-sub">{item.subtitle}</span>
+                    <span className="search-modal__item-sub">
+                      {renderHighlightedSnippet(item.subtitle, query)}
+                    </span>
                   )}
                 </div>
                 <span className="search-modal__badge">{item.badge}</span>

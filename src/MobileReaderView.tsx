@@ -169,8 +169,23 @@ export default function MobileReaderView({
   const [showSearch, setShowSearch] = useState(false);
   const [showTts, setShowTts] = useState(false);
   const [cropMode, setCropMode] = useState(false);
+  const [chromeHidden, setChromeHidden] = useState(false);
   const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const ttsAutoFollowRef = useRef(true);
+  const ttsScrollLockUntilRef = useRef(0);
+  const showTtsRef = useRef(showTts);
+  showTtsRef.current = showTts;
+
+  useEffect(() => {
+    if (showTts) ttsAutoFollowRef.current = true;
+  }, [showTts]);
+
+  useEffect(() => {
+    if (showToc || showReviewDrawer || showGallery || showSearch || cropMode || sheetAnchorId !== null) {
+      setChromeHidden(false);
+    }
+  }, [showToc, showReviewDrawer, showGallery, showSearch, cropMode, sheetAnchorId]);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -557,6 +572,9 @@ export default function MobileReaderView({
   }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex]);
 
   const handleScroll = useCallback(() => {
+    if (showTtsRef.current && Date.now() > ttsScrollLockUntilRef.current) {
+      ttsAutoFollowRef.current = false;
+    }
     if (tocRafRef.current === null) {
       tocRafRef.current = requestAnimationFrame(() => {
         tocRafRef.current = null;
@@ -1038,19 +1056,56 @@ export default function MobileReaderView({
     });
   }, [cards, anchors]);
 
-  const scrollToSelector = useCallback((selector: string) => {
-    const host = contentHostRef.current;
-    const scroller = scrollRef.current;
-    if (!host || !scroller) return;
-    const target = host.querySelector<HTMLElement>(selector);
-    if (!target) return;
-    const offset =
-      target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    scroller.scrollTo({
-      top: Math.max(0, scroller.scrollTop + offset - 16),
-      behavior: 'smooth',
-    });
+  const flashElement = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    el.classList.remove('jump-flash-highlight');
+    void el.offsetWidth;
+    el.classList.add('jump-flash-highlight');
+    window.setTimeout(() => {
+      el.classList.remove('jump-flash-highlight');
+    }, 1250);
   }, []);
+
+  const scrollToSelector = useCallback(
+    (selector: string, options?: { flash?: boolean }) => {
+      const host = contentHostRef.current;
+      const scroller = scrollRef.current;
+      if (!host || !scroller) return;
+      const target = host.querySelector<HTMLElement>(selector);
+      if (!target) return;
+      const offset =
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      ttsScrollLockUntilRef.current = Date.now() + 800;
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + offset - 64),
+        behavior: 'smooth',
+      });
+      if (options?.flash !== false) {
+        flashElement(target);
+      }
+    },
+    [flashElement]
+  );
+
+  const handleStageClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (cropMode) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest(
+          'button, a, input, textarea, img, [data-anchor-id], .mobile-selection-dock'
+        )
+      ) {
+        return;
+      }
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+        return;
+      }
+      setChromeHidden((prev) => !prev);
+    },
+    [cropMode]
+  );
 
   const handleTocJump = useCallback(
     (entry: TocEntry, index?: number) => {
@@ -1102,7 +1157,7 @@ export default function MobileReaderView({
   );
 
   return (
-    <div className="mobile-reader">
+    <div className={`mobile-reader ${chromeHidden ? 'is-chrome-hidden' : ''}`}>
       <header className="mobile-topbar">
         <button
           type="button"
@@ -1181,6 +1236,7 @@ export default function MobileReaderView({
           ref={scrollRef}
           className="mobile-reader__scroll"
           onScroll={handleScroll}
+          onClick={handleStageClick}
         >
           <div
             ref={contentHostRef}
@@ -1290,9 +1346,14 @@ export default function MobileReaderView({
           setShowTts(false);
           setTtsParagraphId(null);
         }}
+        onLocate={() => {
+          ttsAutoFollowRef.current = true;
+        }}
         onActiveParagraphChange={(pid) => {
           setTtsParagraphId(pid);
-          if (pid) scrollToSelector(`[data-paragraph-id="${pid}"]`);
+          if (pid && ttsAutoFollowRef.current) {
+            scrollToSelector(`[data-paragraph-id="${pid}"]`, { flash: false });
+          }
         }}
       />
 
