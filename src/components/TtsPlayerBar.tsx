@@ -6,6 +6,7 @@ import {
   Crosshair,
   Headphones,
   Loader2,
+  Moon,
   Pause,
   Play,
   SkipBack,
@@ -14,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { updateBookTtsLocator } from '../services/db';
-import type { BookParagraph } from '../types';
+import type { BookParagraph, DocFormat } from '../types';
 import { useBackHandler } from '../utils/backStack';
 import {
   buildSentencesFromParagraphs,
@@ -29,15 +30,25 @@ interface TtsPlayerBarProps {
   open: boolean;
   bookId: string;
   bookTitle?: string;
+  docFormat?: DocFormat;
   initialLocator?: string | null;
   paragraphs: BookParagraph[];
+  extractingProgress?: { done: number; total: number } | null;
   getCurrentVisibleParagraphId?: () => string | null;
   onClose: () => void;
   onActiveParagraphChange?: (paragraphId: string | null) => void;
+  onFocusSentenceParagraph?: (paragraphId: string) => void;
   onLocate?: () => void;
 }
 
-const SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 2.0, 2.5];
+const SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+const SLEEP_OPTIONS = [
+  { label: '关闭定时', minutes: 0 },
+  { label: '15 分钟', minutes: 15 },
+  { label: '30 分钟', minutes: 30 },
+  { label: '45 分钟', minutes: 45 },
+  { label: '60 分钟', minutes: 60 },
+];
 const COLLAPSED_STORAGE_KEY = 'readingbook:tts-bar-collapsed';
 
 function readInitialCollapsed(): boolean {
@@ -48,15 +59,24 @@ function readInitialCollapsed(): boolean {
   }
 }
 
+function formatCountdown(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   open,
   bookId,
   bookTitle,
+  docFormat = 'epub',
   initialLocator,
   paragraphs,
+  extractingProgress = null,
   getCurrentVisibleParagraphId,
   onClose,
   onActiveParagraphChange,
+  onFocusSentenceParagraph,
   onLocate,
 }) => {
   const sentences = useMemo(
@@ -72,10 +92,16 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const [voice, setVoice] = useState<string>(parsedInitial?.voice ?? DEFAULT_EDGE_VOICE);
   const [speed, setSpeed] = useState<number>(parsedInitial?.speed ?? 1.0);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [speedPickerOpen, setSpeedPickerOpen] = useState(false);
+  const [sleepPickerOpen, setSleepPickerOpen] = useState(false);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
 
   const handleToggleCollapsed = useCallback((next: boolean) => {
     setCollapsed(next);
+    setSpeedPickerOpen(false);
+    setSleepPickerOpen(false);
     try {
       window.localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0');
     } catch {
@@ -84,12 +110,16 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   }, []);
 
   useBackHandler(open && voicePickerOpen, () => setVoicePickerOpen(false));
+  useBackHandler(open && speedPickerOpen, () => setSpeedPickerOpen(false));
+  useBackHandler(open && sleepPickerOpen, () => setSleepPickerOpen(false));
+
   const [playState, setPlayState] = useState<{
     playing: boolean;
     loading: boolean;
     index: number;
     total: number;
     sentence: TtsSentence | null;
+    audioProgress: number;
     error: string | null;
   }>({
     playing: false,
@@ -97,6 +127,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     index: 0,
     total: sentences.length,
     sentence: sentences[0] ?? null,
+    audioProgress: 0,
     error: null,
   });
 
@@ -109,6 +140,8 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   voiceRef.current = voice;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const playStateRef = useRef(playState);
+  playStateRef.current = playState;
 
   const findStartIndexForParagraph = useCallback(
     (pid: string | null): number => {
@@ -123,12 +156,29 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     [paragraphs, sentences]
   );
 
+  // 初始化 TTS 控制器
   useEffect(() => {
     if (!open) {
       setVoicePickerOpen(false);
+      setSpeedPickerOpen(false);
+      setSleepPickerOpen(false);
+      setSleepRemainingSec(0);
       controllerRef.current?.dispose();
       controllerRef.current = null;
       onActiveParaRef.current?.(null);
+      return;
+    }
+
+    if (sentences.length === 0) {
+      setPlayState({
+        playing: false,
+        loading: false,
+        index: 0,
+        total: 0,
+        sentence: null,
+        audioProgress: 0,
+        error: null,
+      });
       return;
     }
 
@@ -152,7 +202,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       bookTitle
     );
 
-    // Align TTS start with the currently visible reading paragraph first.
+    // 优先对齐当前视口内正在阅读的段落/PDF页，其次恢复上次听书断点
     let startIdx = 0;
     const visiblePid = getVisibleParaRef.current?.() ?? null;
     const fromVisible = findStartIndexForParagraph(visiblePid);
@@ -180,19 +230,182 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bookId, sentences]);
 
+  // 睡眠定时倒计时
+  useEffect(() => {
+    if (!open || sleepRemainingSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setSleepRemainingSec((prev) => {
+        if (prev <= 1) {
+          controllerRef.current?.pause();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, sleepRemainingSec > 0]);
+
   const handleClose = useCallback(() => {
     setVoicePickerOpen(false);
+    setSpeedPickerOpen(false);
+    setSleepPickerOpen(false);
+    setSleepRemainingSec(0);
     controllerRef.current?.dispose();
     controllerRef.current = null;
     onActiveParaRef.current?.(null);
     onClose();
   }, [onClose]);
 
+  const handleTogglePlay = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    if (playStateRef.current.playing) {
+      ctrl.pause();
+    } else {
+      void ctrl.play();
+    }
+  }, []);
+
+  const handleSetSpeed = useCallback((nextSpeed: number) => {
+    setSpeed(nextSpeed);
+    speedRef.current = nextSpeed;
+    controllerRef.current?.setSpeed(nextSpeed);
+    setSpeedPickerOpen(false);
+  }, []);
+
+  const handleStepSpeed = useCallback(
+    (delta: -1 | 1) => {
+      const curIdx = SPEED_OPTIONS.indexOf(speedRef.current);
+      const base = curIdx >= 0 ? curIdx : 1;
+      const nextIdx = Math.max(0, Math.min(SPEED_OPTIONS.length - 1, base + delta));
+      handleSetSpeed(SPEED_OPTIONS[nextIdx]);
+    },
+    [handleSetSpeed]
+  );
+
+  const handleLocateCurrent = useCallback(() => {
+    onLocate?.();
+    const idx = findStartIndexForParagraph(getVisibleParaRef.current?.() ?? null);
+    if (idx >= 0) {
+      void controllerRef.current?.play(idx);
+    }
+  }, [findStartIndexForParagraph, onLocate]);
+
+  // 桌面端听书全局快捷键：Space 播放/暂停、←/→ 切句、[/] 调速、L 定位当前、M 收起/展开
+  useEffect(() => {
+    if (!open || sentences.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.isComposing) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      // 有全屏模态框打开时不抢占键盘事件
+      if (
+        document.querySelector(
+          '.search-modal-backdrop, .gallery-backdrop, .image-lightbox-backdrop, .img-annotator-backdrop, .settings-backdrop'
+        )
+      ) {
+        return;
+      }
+
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleTogglePlay();
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onLocate?.();
+        void controllerRef.current?.prev();
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onLocate?.();
+        void controllerRef.current?.next();
+        return;
+      }
+      if (e.key === '[') {
+        e.preventDefault();
+        handleStepSpeed(-1);
+        return;
+      }
+      if (e.key === ']') {
+        e.preventDefault();
+        handleStepSpeed(1);
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        handleLocateCurrent();
+        return;
+      }
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        handleToggleCollapsed(!collapsed);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (voicePickerOpen) {
+          setVoicePickerOpen(false);
+        } else if (speedPickerOpen) {
+          setSpeedPickerOpen(false);
+        } else if (sleepPickerOpen) {
+          setSleepPickerOpen(false);
+        } else if (!collapsed) {
+          handleToggleCollapsed(true);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    open,
+    sentences.length,
+    collapsed,
+    voicePickerOpen,
+    speedPickerOpen,
+    sleepPickerOpen,
+    handleTogglePlay,
+    handleStepSpeed,
+    handleLocateCurrent,
+    handleToggleCollapsed,
+    onLocate,
+  ]);
+
+  // 点击弹窗外关闭倍速/定时小浮层
+  useEffect(() => {
+    if (!speedPickerOpen && !sleepPickerOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.tts-popover-anchor')) return;
+      setSpeedPickerOpen(false);
+      setSleepPickerOpen(false);
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, [speedPickerOpen, sleepPickerOpen]);
+
   if (!open) return null;
+
+  const displayIndex = scrubIndex ?? playState.index;
+  const displaySentence =
+    scrubIndex !== null ? sentences[scrubIndex] ?? playState.sentence : playState.sentence;
 
   const progressPct =
     playState.total > 0
-      ? Math.round(((playState.index + 1) / playState.total) * 100)
+      ? Math.round(((displayIndex + 1) / playState.total) * 100)
       : 0;
 
   const currentVoice =
@@ -202,44 +415,28 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
   const handleSelectVoice = (nextVoice: string) => {
     setVoice(nextVoice);
+    voiceRef.current = nextVoice;
     controllerRef.current?.setVoice(nextVoice);
     setVoicePickerOpen(false);
   };
 
-  const handleTogglePlay = () => {
-    if (playState.playing) {
-      controllerRef.current?.pause();
-    } else {
-      void controllerRef.current?.play();
-    }
-  };
+  const formattedSpeed = `${speed.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x`;
+  const isExtracting = Boolean(extractingProgress && extractingProgress.done < extractingProgress.total);
+  const isCollapsed = collapsed && sentences.length > 0 && !isExtracting;
 
-  const handleLocateCurrent = () => {
-    onLocate?.();
-    const idx = findStartIndexForParagraph(getVisibleParaRef.current?.() ?? null);
-    if (idx >= 0) {
-      void controllerRef.current?.play(idx);
-    }
-  };
-
-  const handleCycleSpeed = () => {
-    const idx = SPEED_OPTIONS.indexOf(speed);
-    const nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-    setSpeed(nextSpeed);
-    controllerRef.current?.setSpeed(nextSpeed);
-  };
-
-  const formattedSpeed = `${speed.toFixed(2).replace(/\.00$/, '.0')}x`;
-
-  const isCollapsed = collapsed && sentences.length > 0;
+  const statusBadgeText = playState.loading
+    ? '合成中'
+    : playState.playing
+      ? '朗读中'
+      : '已暂停';
 
   return (
     <>
       {isCollapsed ? (
         <div
-          className="tts-bar tts-bar--collapsed"
+          className={`tts-bar tts-bar--collapsed ${playState.playing ? 'is-playing' : ''}`}
           role="region"
-          aria-label="在线听书迷你控制台"
+          aria-label="在线听书灵动胶囊"
         >
           <div className="tts-bar__mini-progress" aria-hidden="true">
             <div
@@ -250,66 +447,72 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
           <div className="tts-bar__mini-row">
             <button
               type="button"
+              className="tts-bar__mini-play-btn"
+              title={playState.playing ? '暂停 (Space)' : '继续朗读 (Space)'}
+              aria-label={playState.playing ? '暂停' : '开始朗读'}
+              onClick={handleTogglePlay}
+            >
+              {playState.loading ? (
+                <Loader2 size={15} className="topbar__spinner" />
+              ) : playState.playing ? (
+                <Pause size={15} />
+              ) : (
+                <Play size={15} style={{ marginLeft: '1.5px' }} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="tts-bar__mini-caption"
+              title="点击展开听书面板 (M)"
+              onClick={() => handleToggleCollapsed(false)}
+            >
+              <span
+                className={`tts-wave ${playState.playing && !playState.loading ? 'is-active' : ''}`}
+                aria-hidden="true"
+              >
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="tts-bar__mini-text">
+                {displaySentence?.text ?? '准备就绪'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               className="tts-bar__mini-btn"
-              title="上一段"
-              aria-label="上一段"
+              title="上一句 (←)"
+              aria-label="上一句"
               disabled={playState.index <= 0}
               onClick={() => {
                 onLocate?.();
                 void controllerRef.current?.prev();
               }}
             >
-              <SkipBack size={15} />
-            </button>
-
-            <button
-              type="button"
-              className="tts-bar__mini-play-btn"
-              title={playState.playing ? '暂停' : '开始朗读'}
-              aria-label={playState.playing ? '暂停' : '开始朗读'}
-              onClick={handleTogglePlay}
-            >
-              {playState.loading ? (
-                <Loader2 size={16} className="topbar__spinner" />
-              ) : playState.playing ? (
-                <Pause size={16} />
-              ) : (
-                <Play size={16} />
-              )}
+              <SkipBack size={14} />
             </button>
 
             <button
               type="button"
               className="tts-bar__mini-btn"
-              title="下一段"
-              aria-label="下一段"
+              title="下一句 (→)"
+              aria-label="下一句"
               disabled={playState.index + 1 >= playState.total}
               onClick={() => {
                 onLocate?.();
                 void controllerRef.current?.next();
               }}
             >
-              <SkipForward size={15} />
+              <SkipForward size={14} />
             </button>
-
-            {getCurrentVisibleParagraphId && (
-              <button
-                type="button"
-                className="tts-bar__mini-btn"
-                title="从当前阅读位置开始朗读"
-                aria-label="定位到当前阅读位置"
-                onClick={handleLocateCurrent}
-              >
-                <Crosshair size={15} />
-              </button>
-            )}
 
             <button
               type="button"
               className="tts-bar__mini-speed-btn"
-              title="切换语速"
-              aria-label={`当前语速 ${formattedSpeed}，点击切换`}
-              onClick={handleCycleSpeed}
+              title="点击切换倍速 ([ / ])"
+              onClick={() => handleStepSpeed(1)}
             >
               {formattedSpeed}
             </button>
@@ -319,38 +522,111 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
             <button
               type="button"
               className={`tts-bar__mini-btn tts-bar__expand-btn ${playState.error ? 'has-error' : ''}`}
-              title={playState.error ? `展开面板（错误：${playState.error}）` : `展开听书面板（${progressPct}%）`}
+              title={
+                playState.error
+                  ? `展开面板（错误：${playState.error}）`
+                  : `展开听书面板 (M · ${progressPct}%)`
+              }
               aria-label="展开听书面板"
               onClick={() => handleToggleCollapsed(false)}
             >
               <ChevronUp size={15} />
             </button>
+
+            <button
+              type="button"
+              className="tts-bar__mini-btn"
+              title="关闭听书"
+              aria-label="关闭听书"
+              onClick={handleClose}
+            >
+              <X size={14} />
+            </button>
           </div>
         </div>
       ) : (
-        <div className="tts-bar" role="region" aria-label="在线听书控制台">
+        <div
+          className={`tts-bar tts-bar--expanded ${playState.playing ? 'is-playing' : ''}`}
+          role="region"
+          aria-label="在线听书控制台"
+        >
           <div className="tts-bar__top">
             <div className="tts-bar__title">
-              <Headphones size={14} />
-              <span>听书</span>
+              <span
+                className={`tts-wave ${playState.playing && !playState.loading ? 'is-active' : ''}`}
+                aria-hidden="true"
+              >
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="tts-bar__status-pill">{statusBadgeText}</span>
               {playState.total > 0 && (
                 <span className="tts-bar__counter">
-                  {playState.index + 1}/{playState.total} · {progressPct}%
+                  {displayIndex + 1}/{playState.total} · {progressPct}%
+                </span>
+              )}
+              {sleepRemainingSec > 0 && (
+                <span className="tts-bar__sleep-badge" title="睡眠定时剩余时间">
+                  <Moon size={10} />
+                  {formatCountdown(sleepRemainingSec)}
                 </span>
               )}
             </div>
+
             <div className="tts-bar__top-actions">
+              {sentences.length > 0 && (
+                <div className="tts-popover-anchor">
+                  <button
+                    type="button"
+                    className={`topbar__icon-btn ${sleepRemainingSec > 0 ? 'is-active' : ''}`}
+                    title="睡眠定时自动暂停"
+                    aria-label="睡眠定时"
+                    onClick={() => {
+                      setSpeedPickerOpen(false);
+                      setSleepPickerOpen((v) => !v);
+                    }}
+                  >
+                    <Moon size={14} />
+                  </button>
+                  {sleepPickerOpen && (
+                    <div className="tts-mini-popover" role="menu">
+                      {SLEEP_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.minutes}
+                          type="button"
+                          className={`tts-mini-popover__item ${
+                            (opt.minutes === 0 && sleepRemainingSec === 0) ||
+                            (opt.minutes > 0 &&
+                              Math.ceil(sleepRemainingSec / 60) === opt.minutes)
+                              ? 'is-active'
+                              : ''
+                          }`}
+                          onClick={() => {
+                            setSleepRemainingSec(opt.minutes * 60);
+                            setSleepPickerOpen(false);
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {sentences.length > 0 && (
                 <button
                   type="button"
                   className="topbar__icon-btn"
-                  title="收起为迷你控制栏"
-                  aria-label="收起为迷你控制栏"
+                  title="收起为灵动胶囊 (M)"
+                  aria-label="收起为灵动胶囊"
                   onClick={() => handleToggleCollapsed(true)}
                 >
                   <ChevronDown size={15} />
                 </button>
               )}
+
               <button
                 type="button"
                 className="topbar__icon-btn"
@@ -363,27 +639,121 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
             </div>
           </div>
 
-          {sentences.length === 0 ? (
+          {isExtracting ? (
+            <div className="tts-bar__extracting">
+              <Loader2 size={15} className="topbar__spinner" />
+              <div className="tts-bar__extracting-info">
+                <span>
+                  正在提取 PDF 文字层（{extractingProgress?.done ?? 0}/
+                  {extractingProgress?.total ?? 0} 页）…
+                </span>
+                <div className="tts-bar__extracting-track">
+                  <div
+                    className="tts-bar__extracting-fill"
+                    style={{
+                      width: `${Math.round(
+                        ((extractingProgress?.done ?? 0) /
+                          Math.max(1, extractingProgress?.total ?? 1)) *
+                          100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : sentences.length === 0 ? (
             <div className="tts-bar__empty">
-              当前文档无可朗读正文（目前优先支持 EPUB 文本朗读）
+              {docFormat === 'pdf'
+                ? '当前 PDF 未检测到可提取的文字层（可能为纯扫描图片 PDF），暂无法朗读。'
+                : '当前文档无可朗读正文。'}
             </div>
           ) : (
             <>
-              <div className="tts-bar__sentence" title={playState.sentence?.text}>
+              <button
+                type="button"
+                className="tts-bar__sentence"
+                title="点击定位并高亮该句所在原文"
+                onClick={() => {
+                  if (displaySentence?.paragraphId) {
+                    onLocate?.();
+                    onFocusSentenceParagraph?.(displaySentence.paragraphId);
+                  }
+                }}
+              >
                 <span className="tts-bar__sentence-text">
-                  {playState.sentence?.text ?? '准备就绪'}
+                  {displaySentence?.text ?? '准备就绪'}
                 </span>
-              </div>
+                <span className="tts-bar__sentence-progress" aria-hidden="true">
+                  <span
+                    className="tts-bar__sentence-progress-fill"
+                    style={{
+                      width: `${Math.round((scrubIndex !== null ? 0 : playState.audioProgress) * 100)}%`,
+                    }}
+                  />
+                </span>
+              </button>
 
               {playState.error && <div className="tts-bar__error">{playState.error}</div>}
 
+              {playState.total > 1 && (
+                <div className="tts-bar__scrubber">
+                  <input
+                    type="range"
+                    className="tts-bar__range"
+                    min={0}
+                    max={playState.total - 1}
+                    value={displayIndex}
+                    aria-label="听书全书进度"
+                    onChange={(e) => setScrubIndex(Number(e.target.value))}
+                    onMouseUp={() => {
+                      if (scrubIndex !== null) {
+                        const target = scrubIndex;
+                        setScrubIndex(null);
+                        onLocate?.();
+                        void controllerRef.current?.jumpTo(target, true);
+                      }
+                    }}
+                    onTouchEnd={() => {
+                      if (scrubIndex !== null) {
+                        const target = scrubIndex;
+                        setScrubIndex(null);
+                        onLocate?.();
+                        void controllerRef.current?.jumpTo(target, true);
+                      }
+                    }}
+                    onKeyUp={() => {
+                      if (scrubIndex !== null) {
+                        const target = scrubIndex;
+                        setScrubIndex(null);
+                        onLocate?.();
+                        void controllerRef.current?.jumpTo(target, true);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
               <div className="tts-bar__controls">
                 <div className="tts-bar__transport-row">
+                  {getCurrentVisibleParagraphId ? (
+                    <button
+                      type="button"
+                      className="tts-bar__locate-btn"
+                      title="从当前阅读位置开始朗读 (L)"
+                      onClick={handleLocateCurrent}
+                    >
+                      <Crosshair size={13} />
+                      <span>当前位置</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
                   <div className="tts-bar__transport">
                     <button
                       type="button"
                       className="tts-bar__icon-btn"
-                      title="上一段"
+                      title="上一句 (←)"
                       disabled={playState.index <= 0}
                       onClick={() => {
                         onLocate?.();
@@ -396,22 +766,22 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                     <button
                       type="button"
                       className="tts-bar__play-btn"
-                      title={playState.playing ? '暂停' : '开始朗读'}
+                      title={playState.playing ? '暂停 (Space)' : '继续朗读 (Space)'}
                       onClick={handleTogglePlay}
                     >
                       {playState.loading ? (
-                        <Loader2 size={16} className="topbar__spinner" />
+                        <Loader2 size={17} className="topbar__spinner" />
                       ) : playState.playing ? (
-                        <Pause size={16} />
+                        <Pause size={17} />
                       ) : (
-                        <Play size={16} />
+                        <Play size={17} style={{ marginLeft: '2px' }} />
                       )}
                     </button>
 
                     <button
                       type="button"
                       className="tts-bar__icon-btn"
-                      title="下一段"
+                      title="下一句 (→)"
                       disabled={playState.index + 1 >= playState.total}
                       onClick={() => {
                         onLocate?.();
@@ -422,17 +792,35 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                     </button>
                   </div>
 
-                  {getCurrentVisibleParagraphId && (
+                  <div className="tts-popover-anchor">
                     <button
                       type="button"
-                      className="tts-bar__locate-btn"
-                      title="从当前阅读位置开始朗读"
-                      onClick={handleLocateCurrent}
+                      className="tts-bar__speed-btn"
+                      title="选择朗读倍速 ([ / ])"
+                      onClick={() => {
+                        setSleepPickerOpen(false);
+                        setSpeedPickerOpen((v) => !v);
+                      }}
                     >
-                      <Crosshair size={13} />
-                      <span>当前位置</span>
+                      {formattedSpeed}
                     </button>
-                  )}
+                    {speedPickerOpen && (
+                      <div className="tts-mini-popover tts-mini-popover--speed" role="menu">
+                        {SPEED_OPTIONS.map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`tts-mini-popover__item ${
+                              Math.abs(speed - opt) < 0.01 ? 'is-active' : ''
+                            }`}
+                            onClick={() => handleSetSpeed(opt)}
+                          >
+                            {opt.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="tts-bar__options">
@@ -451,15 +839,14 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                     <span className="tts-bar__voice-desc">{currentVoice.desc}</span>
                     <ChevronDown size={13} className="tts-bar__voice-caret" />
                   </button>
+                </div>
 
-                  <button
-                    type="button"
-                    className="tts-bar__speed-btn"
-                    title="切换语速"
-                    onClick={handleCycleSpeed}
-                  >
-                    {formattedSpeed}
-                  </button>
+                <div className="tts-bar__shortcut-hint" aria-hidden="true">
+                  <span>Space 播放/暂停</span>
+                  <span>← / → 切句</span>
+                  <span>[ / ] 倍速</span>
+                  <span>L 当前位置</span>
+                  <span>M 胶囊</span>
                 </div>
               </div>
             </>

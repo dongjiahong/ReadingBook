@@ -250,6 +250,8 @@ export class SentenceTtsController {
 
   private audio: HTMLAudioElement | null = null;
   private activeAudioUrl: string | null = null;
+  private audioIndex = -1;
+  private audioProgress = 0;
   private inflight = new Map<string, Promise<Blob | null>>();
   private prefetchRunning = false;
   private pruneTimer: number | null = null;
@@ -260,6 +262,7 @@ export class SentenceTtsController {
     index: number;
     total: number;
     sentence: TtsSentence | null;
+    audioProgress: number;
     error: string | null;
   }) => void;
 
@@ -335,6 +338,32 @@ export class SentenceTtsController {
       this.emit(false, null);
       return;
     }
+    // 桌面端原地毫秒级断点续播：暂停后再点播放直接从暂停处继续，不再从头重念整句！
+    if (
+      !bridge &&
+      fromIndex === undefined &&
+      !this.playing &&
+      this.audio &&
+      this.audio.paused &&
+      !this.audio.ended &&
+      this.audio.src &&
+      this.audioIndex === this.currentIndex
+    ) {
+      this.playing = true;
+      const gen = ++this.generation;
+      this.activeGen = gen;
+      this.audio.playbackRate = this.speed;
+      (this.audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+      this.bindAudioEndHandlers(this.audio, this.currentIndex, gen);
+      this.emit(false, null);
+      this.pumpPrefetchLoop(gen);
+      try {
+        await this.audio.play();
+        return;
+      } catch {
+        // 如果音频会话被系统回收，回退到重新播放当前句
+      }
+    }
     if (typeof fromIndex === 'number') {
       this.currentIndex = Math.max(0, Math.min(fromIndex, this.sentences.length - 1));
     }
@@ -362,26 +391,28 @@ export class SentenceTtsController {
     this.emit(false, null);
   }
 
-  async next(): Promise<void> {
-    if (this.currentIndex + 1 >= this.sentences.length) return;
-    this.currentIndex += 1;
+  async jumpTo(index: number, autoPlay?: boolean): Promise<void> {
+    if (this.sentences.length === 0) return;
+    const clamped = Math.max(0, Math.min(index, this.sentences.length - 1));
+    this.currentIndex = clamped;
     this.nativePaused = false;
-    if (this.playing) {
-      await this.play(this.currentIndex);
+    this.audioProgress = 0;
+    if (autoPlay ?? this.playing) {
+      await this.play(clamped);
     } else {
+      this.stopPlaybackOnly();
       this.emit(false, null);
     }
   }
 
+  async next(): Promise<void> {
+    if (this.currentIndex + 1 >= this.sentences.length) return;
+    await this.jumpTo(this.currentIndex + 1, this.playing);
+  }
+
   async prev(): Promise<void> {
     if (this.currentIndex <= 0) return;
-    this.currentIndex -= 1;
-    this.nativePaused = false;
-    if (this.playing) {
-      await this.play(this.currentIndex);
-    } else {
-      this.emit(false, null);
-    }
+    await this.jumpTo(this.currentIndex - 1, this.playing);
   }
 
   dispose(): void {
@@ -482,14 +513,50 @@ export class SentenceTtsController {
     if (this.audio) {
       this.audio.onended = null;
       this.audio.onerror = null;
+      this.audio.ontimeupdate = null;
       this.audio.pause();
       this.audio.src = '';
       this.audio = null;
     }
+    this.audioIndex = -1;
+    this.audioProgress = 0;
     if (this.activeAudioUrl) {
       URL.revokeObjectURL(this.activeAudioUrl);
       this.activeAudioUrl = null;
     }
+  }
+
+  private bindAudioEndHandlers(audio: HTMLAudioElement, index: number, gen: number): void {
+    const sentence = this.sentences[index];
+    const cacheKey = sentence ? this.keyFor(sentence) : '';
+    audio.ontimeupdate = () => {
+      if (gen !== this.generation || !this.playing) return;
+      if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const nextPct = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+        if (Math.abs(nextPct - this.audioProgress) >= 0.02 || nextPct >= 0.99) {
+          this.audioProgress = nextPct;
+          this.emit(false, null);
+        }
+      }
+    };
+    audio.onended = () => {
+      if (gen !== this.generation || !this.playing) return;
+      this.audioProgress = 1;
+      if (cacheKey) {
+        void markTtsChunkPlayed(cacheKey).then(() => pruneExpiredTtsCache());
+      }
+      if (index + 1 < this.sentences.length) {
+        void this.playIndex(index + 1, gen);
+      } else {
+        this.playing = false;
+        this.emit(false, null);
+      }
+    };
+    audio.onerror = () => {
+      if (gen !== this.generation) return;
+      this.playing = false;
+      this.emit(false, '音频播放失败');
+    };
   }
 
   private keyFor(sentence: TtsSentence): string {
@@ -624,26 +691,10 @@ export class SentenceTtsController {
     audio.playbackRate = this.speed;
     (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     this.audio = audio;
+    this.audioIndex = index;
+    this.audioProgress = 0;
+    this.bindAudioEndHandlers(audio, index, gen);
     this.emit(false, null);
-
-    audio.onended = () => {
-      if (gen !== this.generation || !this.playing) return;
-      // Stamp playedAt so this chunk auto-deletes 2 hours after playback;
-      // unplayed prefetched chunks remain untouched.
-      void markTtsChunkPlayed(cacheKey).then(() => pruneExpiredTtsCache());
-      if (index + 1 < this.sentences.length) {
-        void this.playIndex(index + 1, gen);
-      } else {
-        this.playing = false;
-        this.emit(false, null);
-      }
-    };
-
-    audio.onerror = () => {
-      if (gen !== this.generation) return;
-      this.playing = false;
-      this.emit(false, '音频播放失败');
-    };
 
     try {
       await audio.play();
@@ -661,6 +712,7 @@ export class SentenceTtsController {
       index: this.currentIndex,
       total: this.sentences.length,
       sentence: this.sentences[this.currentIndex] ?? null,
+      audioProgress: this.audioProgress,
       error,
     });
   }

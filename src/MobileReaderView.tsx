@@ -189,6 +189,8 @@ export default function MobileReaderView({
   const [cropMode, setCropMode] = useState(false);
   const [chromeHidden, setChromeHidden] = useState(false);
   const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
+  const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
+  const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const ttsAutoFollowRef = useRef(true);
   const ttsScrollLockUntilRef = useRef(0);
@@ -198,6 +200,34 @@ export default function MobileReaderView({
   useEffect(() => {
     if (showTts) ttsAutoFollowRef.current = true;
   }, [showTts]);
+
+  useEffect(() => {
+    if (!showTts || docFormat !== 'pdf' || !pdfSource) {
+      setPdfTtsExtracting(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPdfTtsExtracting({ done: 0, total: 1 });
+    void import('./utils/pdfTextExtractor')
+      .then(({ extractPdfParagraphsForTts }) =>
+        extractPdfParagraphsForTts(book.id, pdfSource, {
+          signal: controller.signal,
+          onProgress: (p) => setPdfTtsExtracting(p),
+        })
+      )
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setPdfTtsParagraphs(list);
+        setPdfTtsExtracting(null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPdfTtsParagraphs([]);
+          setPdfTtsExtracting(null);
+        }
+      });
+    return () => controller.abort();
+  }, [showTts, docFormat, pdfSource, book.id]);
 
   useEffect(() => {
     if (showToc || showReviewDrawer || showGallery || showSearch || cropMode || sheetAnchorId !== null) {
@@ -228,9 +258,11 @@ export default function MobileReaderView({
       el.removeAttribute('data-tts-active');
     });
     if (ttsParagraphId) {
-      const activeEl = host.querySelector<HTMLElement>(
-        `[data-paragraph-id="${ttsParagraphId}"]`
-      );
+      const pdfMatch = ttsParagraphId.match(/^pdf-page-(\d+)$/);
+      const selector = pdfMatch
+        ? `[data-pdf-page="${pdfMatch[1]}"]`
+        : `[data-paragraph-id="${ttsParagraphId}"]`;
+      const activeEl = host.querySelector<HTMLElement>(selector);
       if (activeEl) activeEl.setAttribute('data-tts-active', 'true');
     }
   }, [ttsParagraphId]);
@@ -1353,13 +1385,25 @@ export default function MobileReaderView({
             open={showTts}
             bookId={book.id}
             bookTitle={bookTitle || book.title}
+            docFormat={docFormat}
             initialLocator={book.ttsLocator}
-            paragraphs={paragraphs}
+            paragraphs={docFormat === 'pdf' ? pdfTtsParagraphs : paragraphs}
+            extractingProgress={docFormat === 'pdf' ? pdfTtsExtracting : null}
             getCurrentVisibleParagraphId={() => {
               const scroller = scrollRef.current;
               const host = contentHostRef.current;
               if (!scroller || !host) return null;
               const top = scroller.getBoundingClientRect().top;
+              if (docFormat === 'pdf') {
+                const pages = host.querySelectorAll<HTMLElement>('[data-pdf-page]');
+                for (let i = 0; i < pages.length; i += 1) {
+                  if (pages[i].getBoundingClientRect().bottom > top + 12) {
+                    const pno = pages[i].dataset.pdfPage;
+                    return pno ? `pdf-page-${pno}` : null;
+                  }
+                }
+                return null;
+              }
               const nodes = host.querySelectorAll<HTMLElement>('[data-paragraph-id]');
               for (let i = 0; i < nodes.length; i += 1) {
                 if (nodes[i].getBoundingClientRect().bottom > top + 12) {
@@ -1375,10 +1419,21 @@ export default function MobileReaderView({
             onLocate={() => {
               ttsAutoFollowRef.current = true;
             }}
+            onFocusSentenceParagraph={(pid) => {
+              const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
+              scrollToSelector(
+                pdfMatch ? `[data-pdf-page="${pdfMatch[1]}"]` : `[data-paragraph-id="${pid}"]`,
+                { flash: true }
+              );
+            }}
             onActiveParagraphChange={(pid) => {
               setTtsParagraphId(pid);
               if (pid && ttsAutoFollowRef.current) {
-                scrollToSelector(`[data-paragraph-id="${pid}"]`, { flash: false });
+                const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
+                scrollToSelector(
+                  pdfMatch ? `[data-pdf-page="${pdfMatch[1]}"]` : `[data-paragraph-id="${pid}"]`,
+                  { flash: false }
+                );
               }
             }}
           />
@@ -1424,7 +1479,7 @@ export default function MobileReaderView({
           <span>闪卡</span>
         </button>
 
-        {docFormat === 'pdf' ? (
+        {docFormat === 'pdf' && (
           <button
             type="button"
             className={`mobile-bottom-bar__item ${cropMode ? 'is-active' : ''}`}
@@ -1437,16 +1492,16 @@ export default function MobileReaderView({
             <Crop size={18} />
             <span>{cropMode ? '框选中' : '框选'}</span>
           </button>
-        ) : (
-          <button
-            type="button"
-            className={`mobile-bottom-bar__item ${showTts ? 'is-active' : ''}`}
-            onClick={() => setShowTts((v) => !v)}
-          >
-            <Headphones size={18} />
-            <span>听书</span>
-          </button>
         )}
+
+        <button
+          type="button"
+          className={`mobile-bottom-bar__item ${showTts ? 'is-active' : ''}`}
+          onClick={() => setShowTts((v) => !v)}
+        >
+          <Headphones size={18} />
+          <span>听书</span>
+        </button>
       </nav>
 
       {showToc && (

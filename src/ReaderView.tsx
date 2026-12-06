@@ -222,6 +222,8 @@ export default function ReaderView({
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
   const [ttsParagraphId, setTtsParagraphId] = useState<string | null>(null);
+  const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
+  const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
   const [pdfCropMode, setPdfCropMode] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [desktopToast, setDesktopToast] = useState<string | null>(null);
@@ -267,9 +269,11 @@ export default function ReaderView({
       el.removeAttribute('data-tts-active');
     });
     if (ttsParagraphId) {
-      const activeEl = bookEl.querySelector<HTMLElement>(
-        `[data-paragraph-id="${ttsParagraphId}"]`
-      );
+      const pdfPageMatch = ttsParagraphId.match(/^pdf-page-(\d+)$/);
+      const selector = pdfPageMatch
+        ? `[data-pdf-page="${pdfPageMatch[1]}"]`
+        : `[data-paragraph-id="${ttsParagraphId}"]`;
+      const activeEl = bookEl.querySelector<HTMLElement>(selector);
       if (activeEl) activeEl.setAttribute('data-tts-active', 'true');
     }
   }, [ttsParagraphId]);
@@ -286,6 +290,35 @@ export default function ReaderView({
   const [bookTitle, setBookTitle] = useState<string>('');
   const [paragraphs, setParagraphs] = useState<BookParagraph[]>([]);
   const [pdfSource, setPdfSource] = useState<PdfSource | null>(null);
+
+  // 打开 PDF 听书时按需异步提取文字层并缓存，不阻塞正常阅读
+  useEffect(() => {
+    if (!showTts || docFormat !== 'pdf' || !pdfSource) {
+      setPdfTtsExtracting(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPdfTtsExtracting({ done: 0, total: 1 });
+    void import('./utils/pdfTextExtractor')
+      .then(({ extractPdfParagraphsForTts }) =>
+        extractPdfParagraphsForTts(book.id, pdfSource, {
+          signal: controller.signal,
+          onProgress: (p) => setPdfTtsExtracting(p),
+        })
+      )
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setPdfTtsParagraphs(list);
+        setPdfTtsExtracting(null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPdfTtsParagraphs([]);
+          setPdfTtsExtracting(null);
+        }
+      });
+    return () => controller.abort();
+  }, [showTts, docFormat, pdfSource, book.id]);
   const [pdfScale, setPdfScale] = useState<number>(1.0);
   const [epubImageLoader, setEpubImageLoader] = useState<EpubImageLoader | null>(
     null
@@ -2668,6 +2701,8 @@ export default function ReaderView({
         if (card.collapsed) handleToggleCollapse(selectedCardId);
         setAutoFocusCardId(selectedCardId);
       } else if (e.key === ' ') {
+        // 听书面板开启时，Space 优先交给听书控制播放/暂停
+        if (showTtsRef.current) return;
         e.preventDefault();
         const firstImg = card.images?.[0];
         if (firstImg) {
@@ -2794,14 +2829,12 @@ export default function ReaderView({
         },
       });
     }
-    if (docFormat === 'epub') {
-      list.push({
-        id: 'toggle-tts',
-        label: '打开 / 关闭在线听书 (Edge TTS)',
-        keywords: 'tts audio speak voice 听书 朗读',
-        run: () => setShowTts((v) => !v),
-      });
-    }
+    list.push({
+      id: 'toggle-tts',
+      label: '打开 / 关闭在线听书 (Edge TTS)',
+      keywords: 'tts audio speak voice 听书 朗读',
+      run: () => setShowTts((v) => !v),
+    });
     return list;
   }, [
     allCardsCollapsed,
@@ -2867,16 +2900,14 @@ export default function ReaderView({
           >
             <Images size={15} />
           </button>
-          {docFormat === 'epub' && (
-            <button
-              type="button"
-              className={`topbar__icon-btn ${showTts ? 'is-active' : ''}`}
-              title="在线听书 (Edge Neural TTS)"
-              onClick={() => setShowTts((v) => !v)}
-            >
-              <Headphones size={15} />
-            </button>
-          )}
+          <button
+            type="button"
+            className={`topbar__icon-btn ${showTts ? 'is-active' : ''}`}
+            title="在线听书 (Edge Neural TTS · Space 播放/暂停)"
+            onClick={() => setShowTts((v) => !v)}
+          >
+            <Headphones size={15} />
+          </button>
           <div className="topbar__doc" data-tauri-drag-region>
             <div className="topbar__doc-main" data-tauri-drag-region>
               <span className="topbar__title" data-tauri-drag-region>
@@ -3492,13 +3523,25 @@ export default function ReaderView({
             open={showTts}
             bookId={book.id}
             bookTitle={bookTitle || book.title}
+            docFormat={docFormat}
             initialLocator={book.ttsLocator}
-            paragraphs={paragraphs}
+            paragraphs={docFormat === 'pdf' ? pdfTtsParagraphs : paragraphs}
+            extractingProgress={docFormat === 'pdf' ? pdfTtsExtracting : null}
             getCurrentVisibleParagraphId={() => {
               const el = unifiedScrollRef.current;
               const bookEl = bookStickyRef.current;
               if (!el || !bookEl) return null;
               const top = el.getBoundingClientRect().top;
+              if (docFormat === 'pdf') {
+                const pages = bookEl.querySelectorAll<HTMLElement>('[data-pdf-page]');
+                for (let i = 0; i < pages.length; i += 1) {
+                  if (pages[i].getBoundingClientRect().bottom > top + 12) {
+                    const pno = pages[i].dataset.pdfPage;
+                    return pno ? `pdf-page-${pno}` : null;
+                  }
+                }
+                return null;
+              }
               const nodes = bookEl.querySelectorAll<HTMLElement>('[data-paragraph-id]');
               for (let i = 0; i < nodes.length; i += 1) {
                 if (nodes[i].getBoundingClientRect().bottom > top + 12) {
@@ -3514,12 +3557,34 @@ export default function ReaderView({
             onLocate={() => {
               ttsAutoFollowRef.current = true;
             }}
+            onFocusSentenceParagraph={(pid) => {
+              const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
+              const selector = pdfMatch
+                ? `[data-pdf-page="${pdfMatch[1]}"]`
+                : `[data-paragraph-id="${pid}"]`;
+              const target = bookStickyRef.current?.querySelector<HTMLElement>(selector);
+              const scroller = unifiedScrollRef.current;
+              if (target && scroller) {
+                const offset =
+                  target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+                ttsScrollLockUntilRef.current = Date.now() + 800;
+                scroller.scrollTo({
+                  top: Math.max(0, scroller.scrollTop + offset - 80),
+                  left: scroller.scrollLeft,
+                  behavior: 'smooth',
+                });
+                flashElement(target);
+                bumpSync();
+              }
+            }}
             onActiveParagraphChange={(pid) => {
               setTtsParagraphId(pid);
               if (pid && ttsAutoFollowRef.current) {
-                const target = bookStickyRef.current?.querySelector<HTMLElement>(
-                  `[data-paragraph-id="${pid}"]`
-                );
+                const pdfMatch = pid.match(/^pdf-page-(\d+)$/);
+                const selector = pdfMatch
+                  ? `[data-pdf-page="${pdfMatch[1]}"]`
+                  : `[data-paragraph-id="${pid}"]`;
+                const target = bookStickyRef.current?.querySelector<HTMLElement>(selector);
                 const scroller = unifiedScrollRef.current;
                 if (target && scroller) {
                   const offset =
