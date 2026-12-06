@@ -166,7 +166,6 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
 
     const rects = effectiveRange.getClientRects();
     const firstRect = rects[0] ?? effectiveRange.getBoundingClientRect();
-    const lastRect = rects[rects.length - 1] ?? firstRect;
 
     setSelectionDraft({
       paragraphId,
@@ -175,7 +174,8 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
       endOffset,
       popupX: firstRect.left + firstRect.width / 2,
       popupY: Math.max(56, firstRect.top - 10),
-      anchorScreenY: lastRect.top + lastRect.height / 2,
+      // 与自动排列算法统一：以选区首行顶部为基准，避免多行高亮时新卡落到下沿
+      anchorScreenY: firstRect.top,
       crossParagraphTruncated,
     });
   }, [selectionMode]);
@@ -674,7 +674,7 @@ const EpubImage: React.FC<EpubImageProps> = ({
               onClick={(e) => {
                 e.stopPropagation();
                 const rect = wrapperRef.current?.getBoundingClientRect();
-                const screenY = rect ? rect.top + rect.height / 2 : e.clientY;
+                const screenY = rect ? rect.top : e.clientY;
                 if (blobRef.current) {
                   onCreateImageCard(
                     paragraph.id,

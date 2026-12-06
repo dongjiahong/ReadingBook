@@ -2208,7 +2208,7 @@ export default function ReaderView({
 
       // Convert screen Y directly into unified canvas Y (same native scroll coordinate!)
       const canvasRect = canvasRef.current?.getBoundingClientRect();
-      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 20) : 100;
+      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 10) : 100;
       const estHeight = 64;
       // Place the card just right of the visible book edge so a panned canvas
       // never hides it under the sticky column.
@@ -2258,9 +2258,9 @@ export default function ReaderView({
       const anchorEl = bookEl ? findAnchorElement(bookEl, anchor) : null;
       const anchorRect = anchorEl?.getBoundingClientRect();
       const anchorScreenY = anchorRect
-        ? anchorRect.top + anchorRect.height / 2
+        ? anchorRect.top
         : anchorActions?.y ?? 200;
-      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 20) : 100;
+      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 10) : 100;
       const cardX = (unifiedScrollRef.current?.scrollLeft ?? 0) + 44;
       const candidateY = findNonOverlappingY(cardX, rawY, 64, cards);
 
@@ -2404,7 +2404,7 @@ export default function ReaderView({
         latestAnnotationsRef.current.anchors.filter((a) => a.kind === 'thought').length + 1;
 
       const canvasRect = canvasRef.current?.getBoundingClientRect();
-      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 20) : 100;
+      const rawY = canvasRect ? Math.max(20, anchorScreenY - canvasRect.top - 10) : 100;
       const cardX = (unifiedScrollRef.current?.scrollLeft ?? 0) + 44;
       const candidateY = findNonOverlappingY(cardX, rawY, 180, cardsRef.current);
 
@@ -2470,7 +2470,7 @@ export default function ReaderView({
 
       const canvasRect = canvasRef.current?.getBoundingClientRect();
       const rawY = canvasRect
-        ? Math.max(20, draft.anchorScreenY - canvasRect.top - 20)
+        ? Math.max(20, draft.anchorScreenY - canvasRect.top - 10)
         : 100;
       const cardX = (unifiedScrollRef.current?.scrollLeft ?? 0) + 44;
       const candidateY = findNonOverlappingY(cardX, rawY, 180, cardsRef.current);

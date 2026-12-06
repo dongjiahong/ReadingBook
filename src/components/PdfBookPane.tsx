@@ -326,7 +326,6 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
     }));
 
     const first = clientRects[0];
-    const last = clientRects[clientRects.length - 1];
 
     setSelectionDraft({
       pageNumber,
@@ -334,7 +333,8 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
       rects,
       popupX: first.left + first.width / 2,
       popupY: Math.max(56, first.top - 10),
-      anchorScreenY: last.top + last.height / 2,
+      // 与自动排列统一：以选区首行顶部为基准
+      anchorScreenY: first.top,
     });
   }, [cropMode, selectionMode]);
 
@@ -382,7 +382,7 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
                 pageNumber,
                 rect: normRect,
                 blob,
-                anchorScreenY: top + height / 2,
+                anchorScreenY: top,
               });
             }
           }, 'image/png');
@@ -398,7 +398,7 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
         rects: [normRect],
         popupX: left + width / 2,
         popupY: Math.max(56, top - 10),
-        anchorScreenY: top + height / 2,
+        anchorScreenY: top,
       });
       onExitCropMode?.();
     },
