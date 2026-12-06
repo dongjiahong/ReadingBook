@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
+  ChevronUp,
   Crosshair,
   Headphones,
   Loader2,
@@ -36,6 +37,15 @@ interface TtsPlayerBarProps {
 }
 
 const SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 2.0, 2.5];
+const COLLAPSED_STORAGE_KEY = 'readingbook:tts-bar-collapsed';
+
+function readInitialCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   open,
@@ -60,6 +70,16 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const [voice, setVoice] = useState<string>(parsedInitial?.voice ?? DEFAULT_EDGE_VOICE);
   const [speed, setSpeed] = useState<number>(parsedInitial?.speed ?? 1.0);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
+
+  const handleToggleCollapsed = useCallback((next: boolean) => {
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useBackHandler(open && voicePickerOpen, () => setVoicePickerOpen(false));
   const [playState, setPlayState] = useState<{
@@ -184,141 +204,237 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     setVoicePickerOpen(false);
   };
 
+  const handleTogglePlay = () => {
+    if (playState.playing) {
+      controllerRef.current?.pause();
+    } else {
+      void controllerRef.current?.play();
+    }
+  };
+
+  const handleLocateCurrent = () => {
+    const idx = findStartIndexForParagraph(getVisibleParaRef.current?.() ?? null);
+    if (idx >= 0) {
+      void controllerRef.current?.play(idx);
+    }
+  };
+
+  const isCollapsed = collapsed && sentences.length > 0;
+
   return (
     <>
-      <div className="tts-bar" role="region" aria-label="在线听书控制台">
-        <div className="tts-bar__top">
-          <div className="tts-bar__title">
-            <Headphones size={14} />
-            <span>听书</span>
-            {playState.total > 0 && (
-              <span className="tts-bar__counter">
-                {playState.index + 1}/{playState.total} · {progressPct}%
-              </span>
+      {isCollapsed ? (
+        <div
+          className="tts-bar tts-bar--collapsed"
+          role="region"
+          aria-label="在线听书迷你控制台"
+        >
+          <div className="tts-bar__mini-progress" aria-hidden="true">
+            <div
+              className="tts-bar__mini-progress-fill"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <div className="tts-bar__mini-row">
+            <button
+              type="button"
+              className="tts-bar__mini-btn"
+              title="上一段"
+              aria-label="上一段"
+              disabled={playState.index <= 0}
+              onClick={() => void controllerRef.current?.prev()}
+            >
+              <SkipBack size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="tts-bar__mini-play-btn"
+              title={playState.playing ? '暂停' : '开始朗读'}
+              aria-label={playState.playing ? '暂停' : '开始朗读'}
+              onClick={handleTogglePlay}
+            >
+              {playState.loading ? (
+                <Loader2 size={16} className="topbar__spinner" />
+              ) : playState.playing ? (
+                <Pause size={16} />
+              ) : (
+                <Play size={16} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="tts-bar__mini-btn"
+              title="下一段"
+              aria-label="下一段"
+              disabled={playState.index + 1 >= playState.total}
+              onClick={() => void controllerRef.current?.next()}
+            >
+              <SkipForward size={15} />
+            </button>
+
+            {getCurrentVisibleParagraphId && (
+              <button
+                type="button"
+                className="tts-bar__mini-btn"
+                title="从当前阅读位置开始朗读"
+                aria-label="定位到当前阅读位置"
+                onClick={handleLocateCurrent}
+              >
+                <Crosshair size={15} />
+              </button>
             )}
+
+            <span className="tts-bar__mini-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className={`tts-bar__mini-btn tts-bar__expand-btn ${playState.error ? 'has-error' : ''}`}
+              title={playState.error ? `展开面板（错误：${playState.error}）` : `展开听书面板（${progressPct}%）`}
+              aria-label="展开听书面板"
+              onClick={() => handleToggleCollapsed(false)}
+            >
+              <ChevronUp size={15} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            title="关闭听书"
-            onClick={handleClose}
-          >
-            <X size={14} />
-          </button>
         </div>
-
-        {sentences.length === 0 ? (
-          <div className="tts-bar__empty">
-            当前文档无可朗读正文（目前优先支持 EPUB 文本朗读）
-          </div>
-        ) : (
-          <>
-            <div className="tts-bar__sentence" title={playState.sentence?.text}>
-              {playState.sentence?.text ?? '准备就绪'}
+      ) : (
+        <div className="tts-bar" role="region" aria-label="在线听书控制台">
+          <div className="tts-bar__top">
+            <div className="tts-bar__title">
+              <Headphones size={14} />
+              <span>听书</span>
+              {playState.total > 0 && (
+                <span className="tts-bar__counter">
+                  {playState.index + 1}/{playState.total} · {progressPct}%
+                </span>
+              )}
             </div>
+            <div className="tts-bar__top-actions">
+              {sentences.length > 0 && (
+                <button
+                  type="button"
+                  className="topbar__icon-btn"
+                  title="收起为迷你控制栏"
+                  aria-label="收起为迷你控制栏"
+                  onClick={() => handleToggleCollapsed(true)}
+                >
+                  <ChevronDown size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="topbar__icon-btn"
+                title="关闭听书"
+                aria-label="关闭听书"
+                onClick={handleClose}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
 
-            {playState.error && <div className="tts-bar__error">{playState.error}</div>}
+          {sentences.length === 0 ? (
+            <div className="tts-bar__empty">
+              当前文档无可朗读正文（目前优先支持 EPUB 文本朗读）
+            </div>
+          ) : (
+            <>
+              <div className="tts-bar__sentence" title={playState.sentence?.text}>
+                {playState.sentence?.text ?? '准备就绪'}
+              </div>
 
-            <div className="tts-bar__controls">
-              <div className="tts-bar__transport-row">
-                <div className="tts-bar__transport">
-                  <button
-                    type="button"
-                    className="tts-bar__icon-btn"
-                    title="上一段"
-                    disabled={playState.index <= 0}
-                    onClick={() => void controllerRef.current?.prev()}
-                  >
-                    <SkipBack size={15} />
-                  </button>
+              {playState.error && <div className="tts-bar__error">{playState.error}</div>}
 
-                  <button
-                    type="button"
-                    className="tts-bar__play-btn"
-                    title={playState.playing ? '暂停' : '开始朗读'}
-                    onClick={() => {
-                      if (playState.playing) {
-                        controllerRef.current?.pause();
-                      } else {
-                        void controllerRef.current?.play();
-                      }
-                    }}
-                  >
-                    {playState.loading ? (
-                      <Loader2 size={16} className="topbar__spinner" />
-                    ) : playState.playing ? (
-                      <Pause size={16} />
-                    ) : (
-                      <Play size={16} />
-                    )}
-                  </button>
+              <div className="tts-bar__controls">
+                <div className="tts-bar__transport-row">
+                  <div className="tts-bar__transport">
+                    <button
+                      type="button"
+                      className="tts-bar__icon-btn"
+                      title="上一段"
+                      disabled={playState.index <= 0}
+                      onClick={() => void controllerRef.current?.prev()}
+                    >
+                      <SkipBack size={15} />
+                    </button>
 
-                  <button
-                    type="button"
-                    className="tts-bar__icon-btn"
-                    title="下一段"
-                    disabled={playState.index + 1 >= playState.total}
-                    onClick={() => void controllerRef.current?.next()}
-                  >
-                    <SkipForward size={15} />
-                  </button>
+                    <button
+                      type="button"
+                      className="tts-bar__play-btn"
+                      title={playState.playing ? '暂停' : '开始朗读'}
+                      onClick={handleTogglePlay}
+                    >
+                      {playState.loading ? (
+                        <Loader2 size={16} className="topbar__spinner" />
+                      ) : playState.playing ? (
+                        <Pause size={16} />
+                      ) : (
+                        <Play size={16} />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="tts-bar__icon-btn"
+                      title="下一段"
+                      disabled={playState.index + 1 >= playState.total}
+                      onClick={() => void controllerRef.current?.next()}
+                    >
+                      <SkipForward size={15} />
+                    </button>
+                  </div>
+
+                  {getCurrentVisibleParagraphId && (
+                    <button
+                      type="button"
+                      className="tts-bar__locate-btn"
+                      title="从当前阅读位置开始朗读"
+                      onClick={handleLocateCurrent}
+                    >
+                      <Crosshair size={13} />
+                      <span>当前位置</span>
+                    </button>
+                  )}
                 </div>
 
-                {getCurrentVisibleParagraphId && (
+                <div className="tts-bar__options">
                   <button
                     type="button"
-                    className="tts-bar__locate-btn"
-                    title="从当前阅读位置开始朗读"
+                    className="tts-bar__voice-trigger"
+                    onClick={() => setVoicePickerOpen(true)}
+                    aria-haspopup="dialog"
+                    aria-expanded={voicePickerOpen}
+                  >
+                    <Volume2 size={13} className="tts-bar__voice-icon" />
+                    <span className="tts-bar__voice-badge">
+                      {currentVoice.gender === 'female' ? '女' : '男'}
+                    </span>
+                    <span className="tts-bar__voice-name">{currentVoice.name}</span>
+                    <span className="tts-bar__voice-desc">{currentVoice.desc}</span>
+                    <ChevronDown size={13} className="tts-bar__voice-caret" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="tts-bar__speed-btn"
+                    title="切换语速"
                     onClick={() => {
-                      const idx = findStartIndexForParagraph(
-                        getVisibleParaRef.current?.() ?? null
-                      );
-                      if (idx >= 0) {
-                        void controllerRef.current?.play(idx);
-                      }
+                      const idx = SPEED_OPTIONS.indexOf(speed);
+                      const nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+                      setSpeed(nextSpeed);
+                      controllerRef.current?.setSpeed(nextSpeed);
                     }}
                   >
-                    <Crosshair size={13} />
-                    <span>当前位置</span>
+                    {speed.toFixed(2).replace(/\.00$/, '.0')}x
                   </button>
-                )}
+                </div>
               </div>
-
-              <div className="tts-bar__options">
-                <button
-                  type="button"
-                  className="tts-bar__voice-trigger"
-                  onClick={() => setVoicePickerOpen(true)}
-                  aria-haspopup="dialog"
-                  aria-expanded={voicePickerOpen}
-                >
-                  <Volume2 size={13} className="tts-bar__voice-icon" />
-                  <span className="tts-bar__voice-badge">
-                    {currentVoice.gender === 'female' ? '女' : '男'}
-                  </span>
-                  <span className="tts-bar__voice-name">{currentVoice.name}</span>
-                  <span className="tts-bar__voice-desc">{currentVoice.desc}</span>
-                  <ChevronDown size={13} className="tts-bar__voice-caret" />
-                </button>
-
-                <button
-                  type="button"
-                  className="tts-bar__speed-btn"
-                  title="切换语速"
-                  onClick={() => {
-                    const idx = SPEED_OPTIONS.indexOf(speed);
-                    const nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-                    setSpeed(nextSpeed);
-                    controllerRef.current?.setSpeed(nextSpeed);
-                  }}
-                >
-                  {speed.toFixed(2).replace(/\.00$/, '.0')}x
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
 
       {voicePickerOpen && (
         <div

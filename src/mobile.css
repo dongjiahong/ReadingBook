@@ -814,11 +814,121 @@
   bottom: calc(62px + env(safe-area-inset-bottom, 0px));
 }
 
+.tts-bar--collapsed {
+  width: auto;
+  padding: 6px 8px;
+  border-radius: 999px;
+  gap: 0;
+}
+
+.is-mobile .tts-bar.tts-bar--collapsed {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: auto;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+.tts-bar__mini-progress {
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tts-bar__mini-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #2563eb;
+  transition: width 0.2s ease;
+}
+
+.tts-bar__mini-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tts-bar__mini-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tts-bar__mini-btn:hover:not(:disabled),
+.tts-bar__mini-btn:active:not(:disabled) {
+  background: var(--hover-bg);
+}
+
+.tts-bar__mini-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tts-bar__mini-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.32);
+  transition: background 0.15s;
+}
+
+.tts-bar__mini-play-btn:hover {
+  background: #1d4ed8;
+}
+
+.tts-bar__mini-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.tts-bar__expand-btn.has-error::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #dc2626;
+}
+
 .tts-bar__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.tts-bar__top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .tts-bar__title {
