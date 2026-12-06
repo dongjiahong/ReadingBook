@@ -767,10 +767,16 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
     width: number;
     height: number;
   } | null>(null);
-  const placeholderWidth = renderWidth * renderScale;
-  const dims = renderedDims ?? {
-    width: placeholderWidth,
-    height: placeholderWidth * defaultAspectRatio,
+  const liveRatio =
+    (availableWidth * scale) / Math.max(1, renderWidth * renderScale);
+  const baseDims = renderedDims ?? {
+    width: renderWidth * renderScale,
+    height: renderWidth * renderScale * defaultAspectRatio,
+  };
+  // 实时视觉缩放：点击缩放或拖拽书栏宽度时 0ms 即时缩放页面与 Canvas，150ms 停顿后再高清重绘
+  const dims = {
+    width: baseDims.width * liveRatio,
+    height: baseDims.height * liveRatio,
   };
 
   // Keep every placeholder in sync with the current zoom, not just the pages
@@ -846,8 +852,8 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
         );
         canvas.width = Math.floor(viewport.width * dpr);
         canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${viewport.width}px`;
-        canvas.style.height = `${viewport.height}px`;
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

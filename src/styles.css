@@ -435,6 +435,15 @@ body,
   font-size: var(--reader-font-size);
   line-height: var(--reader-line-height);
   color: var(--text-main);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.book-stage,
+.book-quote-box,
+.book-table-wrap {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 
 .book-epub-image {

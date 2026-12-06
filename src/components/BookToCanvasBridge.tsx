@@ -106,13 +106,45 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
     latestPropsRef.current = { anchors, activeAnchorId, midLineMode };
 
     useEffect(() => {
+      const svgEl = svgRef.current;
+      // 预先缓存所有 SVG 桥接节点引用，消除每帧滚动时 N 次 querySelector 开销
+      const bridgeNodeMap = new Map<
+        string,
+        { group: SVGGElement; path: SVGPathElement; circle: SVGCircleElement }
+      >();
+      if (svgEl) {
+        svgEl.querySelectorAll<SVGGElement>('[data-bridge-id]').forEach((group) => {
+          const id = group.dataset.bridgeId;
+          const path = group.querySelector('path');
+          const circle = group.querySelector('circle');
+          if (id && path && circle) {
+            bridgeNodeMap.set(id, { group, path, circle });
+          }
+        });
+      }
+
+      type BridgeWriteOp =
+        | { kind: 'hide'; group: SVGGElement }
+        | {
+            kind: 'show';
+            group: SVGGElement;
+            path: SVGPathElement;
+            circle: SVGCircleElement;
+            d: string;
+            x1: number;
+            y1: number;
+            isActive: boolean;
+            isDimmed: boolean;
+            clamped: boolean;
+          };
+
       const updateSvgDom = () => {
         rafIdRef.current = null;
-        const svgEl = svgRef.current;
         const outerEl = workspaceOuterRef.current;
         const bookEl = bookStickyRef.current;
-        if (!svgEl || !outerEl || !bookEl) return;
+        if (!outerEl || !bookEl) return;
 
+        // ===== Phase 1: Batch Read（纯几何读取，不写任何 DOM 属性，彻底消灭强制同步回流）=====
         const outerRect = outerEl.getBoundingClientRect();
         const bookRect = bookEl.getBoundingClientRect();
         const {
@@ -124,18 +156,25 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
         const topLimit = outerRect.top + 14;
         const bottomLimit = outerRect.bottom - 14;
         const minCardX = bookRect.right - outerRect.left - 8;
+        const writeOps: BridgeWriteOp[] = [];
 
         for (const anchor of curAnchors) {
-          const group = svgEl.querySelector<SVGGElement>(
-            `[data-bridge-id="${anchor.id}"]`
+          const nodes = bridgeNodeMap.get(anchor.id);
+          if (!nodes) continue;
+
+          if (!anchor.targetNodeId) {
+            writeOps.push({ kind: 'hide', group: nodes.group });
+            continue;
+          }
+
+          const handleEl = outerEl.querySelector<HTMLElement>(
+            `[data-card-handle-id="${anchor.targetNodeId}"]`
           );
-          if (!group) continue;
+          if (!handleEl) {
+            writeOps.push({ kind: 'hide', group: nodes.group });
+            continue;
+          }
 
-          const pathEl = group.querySelector('path');
-          const circleEl = group.querySelector('circle');
-          if (!pathEl || !circleEl) continue;
-
-          // Collect all line rects for this anchor (supports both multi-rect PDF and multi-line HTML spans)
           const groupEls = bookEl.querySelectorAll<HTMLElement>(
             `[data-anchor-group="${anchor.id}"]`
           );
@@ -148,21 +187,17 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
                 )
               : null);
 
-          const handleEl = outerEl.querySelector<HTMLElement>(
-            `[data-card-handle-id="${anchor.targetNodeId}"]`
-          );
-
-          if (!primaryEl || !handleEl) {
-            group.style.display = 'none';
+          if (!primaryEl) {
+            writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
           const lineRects: DOMRect[] = [];
           if (groupEls.length > 0) {
-            groupEls.forEach((el) => {
-              const r = el.getBoundingClientRect();
+            for (let i = 0; i < groupEls.length; i++) {
+              const r = groupEls[i].getBoundingClientRect();
               if (r.width > 0 && r.height > 0) lineRects.push(r);
-            });
+            }
           } else {
             const rects = primaryEl.getClientRects();
             for (let i = 0; i < rects.length; i++) {
@@ -173,7 +208,7 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
           }
 
           if (lineRects.length === 0) {
-            group.style.display = 'none';
+            writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
@@ -183,7 +218,7 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
           const y2 = handleRect.top + handleRect.height / 2 - outerRect.top;
 
           if (x2 < minCardX) {
-            group.style.display = 'none';
+            writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
@@ -193,7 +228,7 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
             (chosenRect.top > outerRect.bottom + 100 &&
               handleRect.top > outerRect.bottom + 100)
           ) {
-            group.style.display = 'none';
+            writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
@@ -203,7 +238,6 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
             bookRect
           );
 
-          // Determine starting Y and X based on whether the highlight ends mid-line
           const preferBottomY = isMidLine && curMode === 'interline';
           let rawY1 = preferBottomY
             ? chosenRect.bottom + 1.5
@@ -232,8 +266,6 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
 
           let d: string;
           if (!clamped && isMidLine && curMode === 'interline') {
-            // Route horizontally along the inter-line gap below the text until clearing the line's right edge,
-            // then curve smoothly with a cubic Bézier to the card!
             const corridorX = Math.max(x1 + 8, lineEndX - outerRect.left);
             const dx = Math.max(36, Math.abs(x2 - corridorX) * 0.5);
             const cx1 = corridorX + dx;
@@ -248,26 +280,51 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
 
           const isActive = curActiveId === anchor.id;
           const isDimmed = Boolean(curActiveId) && !isActive;
-          group.style.display = '';
 
-          pathEl.setAttribute('d', d);
-          pathEl.setAttribute('stroke-width', isActive ? '2.4' : '1.5');
-          pathEl.setAttribute(
+          writeOps.push({
+            kind: 'show',
+            group: nodes.group,
+            path: nodes.path,
+            circle: nodes.circle,
+            d,
+            x1,
+            y1,
+            isActive,
+            isDimmed,
+            clamped,
+          });
+        }
+
+        // ===== Phase 2: Batch Write（一次性批量写回 SVG 属性）=====
+        for (let i = 0; i < writeOps.length; i++) {
+          const op = writeOps[i];
+          if (op.kind === 'hide') {
+            if (op.group.style.display !== 'none') {
+              op.group.style.display = 'none';
+            }
+            continue;
+          }
+          if (op.group.style.display !== '') {
+            op.group.style.display = '';
+          }
+          op.path.setAttribute('d', op.d);
+          op.path.setAttribute('stroke-width', op.isActive ? '2.4' : '1.5');
+          op.path.setAttribute(
             'stroke-opacity',
-            isDimmed ? '0.2' : clamped ? '0.45' : isActive ? '1' : '0.78'
+            op.isDimmed ? '0.2' : op.clamped ? '0.45' : op.isActive ? '1' : '0.78'
           );
-          if (clamped) {
-            pathEl.setAttribute('stroke-dasharray', '4 4');
+          if (op.clamped) {
+            op.path.setAttribute('stroke-dasharray', '4 4');
           } else {
-            pathEl.removeAttribute('stroke-dasharray');
+            op.path.removeAttribute('stroke-dasharray');
           }
 
-          circleEl.setAttribute('cx', x1.toFixed(1));
-          circleEl.setAttribute('cy', y1.toFixed(1));
-          circleEl.setAttribute('r', isActive ? '3.6' : '2.6');
-          circleEl.setAttribute(
+          op.circle.setAttribute('cx', op.x1.toFixed(1));
+          op.circle.setAttribute('cy', op.y1.toFixed(1));
+          op.circle.setAttribute('r', op.isActive ? '3.6' : '2.6');
+          op.circle.setAttribute(
             'fill-opacity',
-            isDimmed ? '0.24' : clamped ? '0.5' : '0.95'
+            op.isDimmed ? '0.24' : op.clamped ? '0.5' : '0.95'
           );
         }
       };
