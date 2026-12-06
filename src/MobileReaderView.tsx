@@ -1146,6 +1146,10 @@ export default function MobileReaderView({
     (action: SearchResultAction) => {
       setShowReviewDrawer(false);
       setShowSearch(false);
+      if (action.kind === 'command') {
+        action.run();
+        return;
+      }
       if (action.kind === 'other-book') {
         onSwitchBook?.(action.bookId);
         return;

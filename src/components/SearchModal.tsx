@@ -1,16 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, FileText, Search, StickyNote, X } from 'lucide-react';
+import { BookOpen, FileText, Search, StickyNote, Terminal, X } from 'lucide-react';
 import { loadAllBookAnnotations, type BookAnnotationsSummary } from '../services/db';
 import { isDesktop } from '../services/library';
 import type { AnnotationCardItem, BookAnchor, BookParagraph } from '../types';
 
-type SearchScope = 'notes' | 'book' | 'all';
+type SearchScope = 'notes' | 'book' | 'all' | 'commands';
+
+export interface QuickCommand {
+  id: string;
+  label: string;
+  keywords?: string;
+  shortcut?: string;
+  run: () => void;
+}
 
 export type SearchResultAction =
   | { kind: 'card'; cardId: string; anchorId?: string }
   | { kind: 'anchor'; anchorId: string }
   | { kind: 'paragraph'; paragraphId: string }
-  | { kind: 'other-book'; bookId: string };
+  | { kind: 'other-book'; bookId: string }
+  | { kind: 'command'; run: () => void };
 
 interface SearchResultItem {
   id: string;
@@ -27,6 +36,7 @@ interface SearchModalProps {
   paragraphs: BookParagraph[];
   anchors: BookAnchor[];
   cards: AnnotationCardItem[];
+  commands?: QuickCommand[];
   onClose: () => void;
   onSelect: (action: SearchResultAction) => void;
 }
@@ -66,6 +76,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   paragraphs,
   anchors,
   cards,
+  commands = [],
   onClose,
   onSelect,
 }) => {
@@ -98,8 +109,25 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   }, [open, scope]);
 
   const results = useMemo<SearchResultItem[]>(() => {
-    const q = query.trim().toLowerCase();
+    const rawQuery = query.trim();
+    const isCommandPrefix = rawQuery.startsWith('>') && commands.length > 0;
+    const effectiveScope: SearchScope = isCommandPrefix ? 'commands' : scope;
+    const q = (isCommandPrefix ? rawQuery.slice(1).trim() : rawQuery).toLowerCase();
     const items: SearchResultItem[] = [];
+
+    if (effectiveScope === 'commands') {
+      for (const cmd of commands) {
+        const haystack = `${cmd.label} ${cmd.keywords ?? ''}`.toLowerCase();
+        if (q && !haystack.includes(q)) continue;
+        items.push({
+          id: `cmd-${cmd.id}`,
+          title: cmd.label,
+          badge: cmd.shortcut || '命令',
+          action: { kind: 'command', run: cmd.run },
+        });
+      }
+      return items;
+    }
 
     if (scope === 'notes') {
       const anchorById = new Map(anchors.map((a) => [a.id, a]));
@@ -185,7 +213,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       }
     }
     return items;
-  }, [query, scope, anchors, cards, paragraphs, allBooksData, currentBookId, currentBookTitle]);
+  }, [query, scope, anchors, cards, paragraphs, allBooksData, currentBookId, currentBookTitle, commands]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -205,8 +233,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       setActiveIndex((prev) => Math.max(0, prev - 1));
     } else if (e.key === 'Enter' && results[activeIndex]) {
       e.preventDefault();
-      onSelect(results[activeIndex].action);
+      const chosen = results[activeIndex].action;
       onClose();
+      if (chosen.kind === 'command') chosen.run();
+      else onSelect(chosen);
     }
   };
 
@@ -225,11 +255,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             type="text"
             className="search-modal__input"
             placeholder={
-              scope === 'book'
-                ? '输入关键词搜索本书原文段落…'
-                : scope === 'all'
-                  ? '搜索书库中所有书籍的批注卡片…'
-                  : '搜索当前书的批注卡片与划线…'
+              scope === 'commands'
+                ? '输入快捷命令（如 排列、深色、导出、听书、目录）…'
+                : scope === 'book'
+                  ? '输入关键词搜索本书原文段落…'
+                  : scope === 'all'
+                    ? '搜索书库中所有书籍的批注卡片…'
+                    : commands.length > 0
+                      ? '搜索批注卡片与划线，或输入 > 执行快捷命令…'
+                      : '搜索当前书的批注卡片与划线…'
             }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -271,6 +305,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               <span>全部书籍批注</span>
             </button>
           )}
+          {commands.length > 0 && (
+            <button
+              type="button"
+              className={`search-modal__tab ${scope === 'commands' ? 'is-active' : ''}`}
+              onClick={() => setScope('commands')}
+            >
+              <Terminal size={12} />
+              <span>快捷命令</span>
+            </button>
+          )}
         </div>
 
         <div className="search-modal__list">
@@ -288,8 +332,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 className={`search-modal__item ${idx === activeIndex ? 'is-active' : ''}`}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => {
-                  onSelect(item.action);
                   onClose();
+                  if (item.action.kind === 'command') item.action.run();
+                  else onSelect(item.action);
                 }}
               >
                 <div className="search-modal__item-main">

@@ -32,7 +32,7 @@ import { AnchorMinimap } from './components/AnchorMinimap';
 import { AnnotationCard } from './components/AnnotationCard';
 import { BookPane } from './components/BookPane';
 import { ANCHOR_COLORS } from './components/SelectionPopover';
-import type { SearchResultAction } from './components/SearchModal';
+import type { QuickCommand, SearchResultAction } from './components/SearchModal';
 import { SyncStatusBadge } from './components/SyncStatusBadge';
 import {
   BookToCanvasBridge,
@@ -621,6 +621,10 @@ export default function ReaderView({
 
   const handleSearchSelect = useCallback(
     (action: SearchResultAction) => {
+      if (action.kind === 'command') {
+        action.run();
+        return;
+      }
       if (action.kind === 'other-book') {
         onSwitchBook?.(action.bookId);
         return;
@@ -2629,6 +2633,188 @@ export default function ReaderView({
     return () => window.removeEventListener('resize', recomputeCardEdges);
   }, [recomputeCardEdges]);
 
+  // 卡片键盘闭环：非输入框且无弹窗时，选中卡片支持 Tab 建子卡、Enter 编辑、Space 预览附图/折叠、Esc 取消选中
+  useEffect(() => {
+    if (
+      !selectedCardId ||
+      showSearch ||
+      showGallery ||
+      Boolean(previewImage) ||
+      Boolean(annotatingImage)
+    ) {
+      return;
+    }
+    const onCardKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const card = cardsRef.current.find((c) => c.id === selectedCardId);
+      if (!card) return;
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        handleAddChildCard(selectedCardId);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (card.collapsed) handleToggleCollapse(selectedCardId);
+        setAutoFocusCardId(selectedCardId);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        const firstImg = card.images?.[0];
+        if (firstImg) {
+          void handlePreviewImage(firstImg);
+        } else {
+          handleToggleCollapse(selectedCardId);
+        }
+      } else if (e.key === 'Escape') {
+        setSelectedCardId(null);
+        setActiveAnchorId(null);
+      }
+    };
+    window.addEventListener('keydown', onCardKeyDown);
+    return () => window.removeEventListener('keydown', onCardKeyDown);
+  }, [
+    selectedCardId,
+    showSearch,
+    showGallery,
+    previewImage,
+    annotatingImage,
+    handleAddChildCard,
+    handleToggleCollapse,
+    handlePreviewImage,
+  ]);
+
+  // ⌘K 全能命令面板快捷指令
+  const quickCommands = useMemo<QuickCommand[]>(() => {
+    const list: QuickCommand[] = [
+      {
+        id: 'auto-layout',
+        label: '自动排列画布卡片',
+        keywords: 'layout align 整理 对齐 排布',
+        run: () => {
+          pushUndoSnapshot();
+          handleAutoLayoutCards();
+          showDesktopToast('已自动排列卡片');
+        },
+      },
+      {
+        id: 'toggle-collapse-all',
+        label: allCardsCollapsed ? '展开全部批注卡片' : '收起全部批注卡片',
+        keywords: 'fold collapse expand 折叠 展开',
+        run: handleToggleCollapseAll,
+      },
+      {
+        id: 'new-free-card',
+        label: '新建自由批注卡片',
+        keywords: 'card new add 卡片 新建',
+        run: handleCreateFreeCard,
+      },
+      {
+        id: 'reset-pan',
+        label: '回到书页左边缘',
+        keywords: 'scroll left reset 复位 画布',
+        run: () => {
+          unifiedScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+        },
+      },
+      {
+        id: 'toggle-routing',
+        label: midLineMode === 'interline' ? '引线切换为页边对齐模式' : '引线切换为行间避字模式',
+        keywords: 'bridge wire line 引线 连线 避字',
+        run: () =>
+          setMidLineMode((m) => (m === 'interline' ? 'margin-align' : 'interline')),
+      },
+      {
+        id: 'toggle-review',
+        label: '打开 / 关闭批注复盘抽屉',
+        keywords: 'review drawer bookmark 批注 列表 复盘',
+        run: () => {
+          setShowToc(false);
+          setShowReviewDrawer((v) => !v);
+        },
+      },
+      {
+        id: 'open-gallery',
+        label: '打开图卡复盘画廊与闪卡模式',
+        keywords: 'gallery flashcard image 图卡 画廊 闪卡',
+        run: () => {
+          setShowToc(false);
+          setShowReviewDrawer(false);
+          setShowGallery(true);
+        },
+      },
+      {
+        id: 'export-md',
+        label: '导出本书批注与附图为 Markdown',
+        keywords: 'export markdown obsidian 导出 笔记',
+        run: () => void handleExportMarkdown(),
+      },
+      {
+        id: 'theme-light',
+        label: '切换为浅色主题',
+        keywords: 'theme light 白天 浅色',
+        run: () => onSettingsChange({ theme: 'light' }),
+      },
+      {
+        id: 'theme-sepia',
+        label: '切换为护眼纸质主题',
+        keywords: 'theme sepia 护眼 暖色 纸质',
+        run: () => onSettingsChange({ theme: 'sepia' }),
+      },
+      {
+        id: 'theme-dark',
+        label: '切换为深色暗黑主题',
+        keywords: 'theme dark 夜间 暗黑 深色',
+        run: () => onSettingsChange({ theme: 'dark' }),
+      },
+      {
+        id: 'open-settings',
+        label: '打开阅读与排版设置',
+        keywords: 'settings font size 字体 设置',
+        run: onOpenSettings,
+      },
+    ];
+    if (toc.length > 0) {
+      list.unshift({
+        id: 'toggle-toc',
+        label: '打开 / 关闭书籍目录',
+        keywords: 'toc outline chapter 目录 章节',
+        run: () => {
+          setShowReviewDrawer(false);
+          setShowToc((v) => !v);
+        },
+      });
+    }
+    if (docFormat === 'epub') {
+      list.push({
+        id: 'toggle-tts',
+        label: '打开 / 关闭在线听书 (Edge TTS)',
+        keywords: 'tts audio speak voice 听书 朗读',
+        run: () => setShowTts((v) => !v),
+      });
+    }
+    return list;
+  }, [
+    allCardsCollapsed,
+    docFormat,
+    handleAutoLayoutCards,
+    handleExportMarkdown,
+    handleToggleCollapseAll,
+    midLineMode,
+    onOpenSettings,
+    onSettingsChange,
+    pushUndoSnapshot,
+    showDesktopToast,
+    toc.length,
+  ]);
+
   return (
     <div className="app-shell">
       <header className="topbar" data-tauri-drag-region>
@@ -3277,6 +3463,7 @@ export default function ReaderView({
             paragraphs={paragraphs}
             anchors={anchors}
             cards={cards}
+            commands={quickCommands}
             onClose={() => setShowSearch(false)}
             onSelect={handleSearchSelect}
           />
