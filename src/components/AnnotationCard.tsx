@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -149,10 +149,61 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
   const { id, x, y, kind, body, images = [], anchorId, collapsed = false } = card;
   const cardWidth = card.width ?? DEFAULT_CARD_WIDTH;
   const isWide = cardWidth >= 340;
+  const cardElRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [draftBody, setDraftBody] = useState(body);
+  const draftBodyRef = useRef(draftBody);
+  draftBodyRef.current = draftBody;
+  const committedBodyRef = useRef(body);
+  const bodySyncTimerRef = useRef<number | null>(null);
+
+  // 外部 body 变更（如撤销/重做/远程同步）时同步到本地草稿
+  useEffect(() => {
+    committedBodyRef.current = body;
+    if (body !== draftBodyRef.current) {
+      setDraftBody(body);
+    }
+  }, [body]);
+
+  const flushDraftBody = useCallback(() => {
+    if (bodySyncTimerRef.current !== null) {
+      window.clearTimeout(bodySyncTimerRef.current);
+      bodySyncTimerRef.current = null;
+    }
+    const latest = draftBodyRef.current;
+    if (latest !== committedBodyRef.current) {
+      committedBodyRef.current = latest;
+      onChangeBody(id, latest);
+    }
+  }, [id, onChangeBody]);
+
+  useEffect(() => {
+    return () => {
+      flushDraftBody();
+    };
+  }, [flushDraftBody]);
+
+  const handleDraftChange = useCallback(
+    (nextValue: string) => {
+      setDraftBody(nextValue);
+      draftBodyRef.current = nextValue;
+      if (bodySyncTimerRef.current !== null) {
+        window.clearTimeout(bodySyncTimerRef.current);
+      }
+      bodySyncTimerRef.current = window.setTimeout(() => {
+        bodySyncTimerRef.current = null;
+        const latest = draftBodyRef.current;
+        if (latest !== committedBodyRef.current) {
+          committedBodyRef.current = latest;
+          onChangeBody(id, latest);
+        }
+      }, 160);
+    },
+    [id, onChangeBody]
+  );
 
   const adjustTextareaHeight = useCallback(() => {
     const el = textareaRef.current;
@@ -163,19 +214,19 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
   }, [onLayoutChange]);
 
   useLayoutEffect(() => {
-    if (isEditing || !body.trim()) {
+    if (isEditing || !draftBody.trim()) {
       adjustTextareaHeight();
     } else {
       onLayoutChange();
     }
-  }, [body, images.length, collapsed, cardWidth, isEditing, adjustTextareaHeight, onLayoutChange]);
+  }, [draftBody, images.length, collapsed, cardWidth, isEditing, adjustTextareaHeight, onLayoutChange]);
 
   // 仅图片卡片在未选中且无文字时收起文字行，选中后重新显示以便输入。
-  const hasBody = body.trim().length > 0;
+  const hasBody = draftBody.trim().length > 0;
   const showTextRow = hasBody || images.length === 0 || isSelected || isEditing;
 
   // 收起时用第一行正文做摘要，保持卡片仍然可读。
-  const firstLine = body.trim().split('\n')[0].trim();
+  const firstLine = draftBody.trim().split('\n')[0].trim();
   const collapsedPreview =
     firstLine || (images.length > 0 ? `图片 ×${images.length}` : '空卡片');
 
@@ -193,7 +244,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
     }
   }, [autoFocus, collapsed, onAutoFocused]);
 
-  // Drag card to reposition anywhere on the unified right-side infinite canvas
+  // 零 React 重渲染瞬态拖拽：拖动期间仅操作 GPU 合成层 transform + RAF 刷新连线，松手再一次性提交坐标
   const handleCardMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (
@@ -214,16 +265,48 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
     const startMouseY = e.clientY;
     const origX = x;
     const origY = y;
+    let finalX = origX;
+    let finalY = origY;
+    let moved = false;
+    let rafId: number | null = null;
+    const cardEl = cardElRef.current;
+    const baseScale = cardScale !== 1 ? ` scale(${cardScale})` : '';
+
+    const applyTransform = () => {
+      rafId = null;
+      if (cardEl) {
+        const tx = finalX - origX;
+        const ty = finalY - origY;
+        cardEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)${baseScale}`;
+      }
+      onLayoutChange();
+    };
 
     const handleMouseMove = (moveEvt: MouseEvent) => {
       const dx = moveEvt.clientX - startMouseX;
       const dy = moveEvt.clientY - startMouseY;
-      onMoveCard(id, Math.max(16, origX + dx), Math.max(16, origY + dy));
+      if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+      moved = true;
+      finalX = Math.max(16, origX + dx);
+      finalY = Math.max(16, origY + dy);
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyTransform);
+      }
     };
 
     const handleMouseUp = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (cardEl) {
+        cardEl.style.transform = cardScale !== 1 ? `scale(${cardScale})` : '';
+      }
+      if (moved && (finalX !== origX || finalY !== origY)) {
+        onMoveCard(id, finalX, finalY);
+      }
     };
 
     window.addEventListener('mousemove', handleMouseMove);
@@ -304,6 +387,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
 
   return (
     <div
+      ref={cardElRef}
       data-card-id={id}
       onMouseDown={handleCardMouseDown}
       onClick={(e) => {
@@ -503,11 +587,14 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
               <textarea
                 ref={textareaRef}
                 className="anno-card__textarea"
-                value={body}
+                value={draftBody}
                 rows={1}
                 placeholder="输入笔记（支持 **加粗**、- 列表、#标签 或粘贴截图）..."
                 onFocus={() => setIsEditing(true)}
-                onBlur={() => setIsEditing(false)}
+                onBlur={() => {
+                  flushDraftBody();
+                  setIsEditing(false);
+                }}
                 onKeyDown={(e) => {
                   if (
                     e.key === 'Escape' ||
@@ -519,7 +606,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                   }
                 }}
                 onPaste={handlePaste}
-                onChange={(e) => onChangeBody(id, e.target.value)}
+                onChange={(e) => handleDraftChange(e.target.value)}
               />
             ) : (
               <div
@@ -532,7 +619,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                   requestAnimationFrame(() => textareaRef.current?.focus());
                 }}
               >
-                {renderCardMarkdown(body)}
+                {renderCardMarkdown(draftBody)}
               </div>
             )
           ) : null}

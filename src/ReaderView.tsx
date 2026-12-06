@@ -388,6 +388,22 @@ export default function ReaderView({
     [cards, hiddenCardIds]
   );
 
+  const anchorsById = useMemo(() => {
+    const map = new Map<string, BookAnchor>();
+    for (const anchor of anchors) map.set(anchor.id, anchor);
+    return map;
+  }, [anchors]);
+
+  const handleAutoFocused = useCallback(() => {
+    setAutoFocusCardId(null);
+  }, []);
+
+  const handleSelectCard = useCallback((id: string) => {
+    setSelectedCardId(id);
+    const found = cardsRef.current.find((c) => c.id === id);
+    if (found?.anchorId) setActiveAnchorId(found.anchorId);
+  }, []);
+
   // Compute dynamic infinite width for the right canvas based on the rightmost card
   const canvasMinWidth = useMemo(() => {
     let maxRight = 720;
@@ -2984,7 +3000,7 @@ export default function ReaderView({
               {/* Draggable, Auto-Expanding Minimalist Cards */}
               {visibleCards.map((card) => {
                 const linkedAnchor = card.anchorId
-                  ? anchors.find((a) => a.id === card.anchorId)
+                  ? anchorsById.get(card.anchorId)
                   : undefined;
                 return (
                   <AnnotationCard
@@ -2999,12 +3015,8 @@ export default function ReaderView({
                       (activeAnchorId !== null && card.anchorId === activeAnchorId)
                     }
                     autoFocus={autoFocusCardId === card.id}
-                    onAutoFocused={() => setAutoFocusCardId(null)}
-                    onSelect={(id) => {
-                      setSelectedCardId(id);
-                      const found = cards.find((c) => c.id === id);
-                      if (found?.anchorId) setActiveAnchorId(found.anchorId);
-                    }}
+                    onAutoFocused={handleAutoFocused}
+                    onSelect={handleSelectCard}
                     onMoveCard={handleMoveCard}
                     onResizeCard={handleResizeCard}
                     onChangeBody={handleChangeBody}

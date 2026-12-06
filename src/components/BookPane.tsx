@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import type { AnchorColor, AnnotationStyle, BookAnchor, BookParagraph } from '../types';
 import type { EpubImageLoader } from '../utils/epubLoader';
@@ -53,7 +53,7 @@ interface BookPaneProps {
   onClickAnchor: (anchor: BookAnchor, point?: { x: number; y: number }) => void;
 }
 
-export const BookPane: React.FC<BookPaneProps> = ({
+export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
   paragraphs,
   anchors,
   activeAnchorId,
@@ -69,7 +69,16 @@ export const BookPane: React.FC<BookPaneProps> = ({
   onScroll,
   onCreateAnnotation,
   onClickAnchor,
-}) => {
+}) {
+  const anchorsByParagraph = useMemo(() => {
+    const map = new Map<string, BookAnchor[]>();
+    for (const anchor of anchors) {
+      const list = map.get(anchor.paragraphId);
+      if (list) list.push(anchor);
+      else map.set(anchor.paragraphId, [anchor]);
+    }
+    return map;
+  }, [anchors]);
   const [selectionDraft, setSelectionDraft] = useState<SelectionDraft | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const selectionTimerRef = useRef<number | null>(null);
@@ -270,8 +279,11 @@ export const BookPane: React.FC<BookPaneProps> = ({
 
   const renderTextWithAnchors = (paragraph: BookParagraph) => {
     const text = paragraph.text ?? '';
-    const paraAnchors = anchors
-      .filter((a) => a.paragraphId === paragraph.id)
+    const rawAnchors = anchorsByParagraph.get(paragraph.id);
+    if (!rawAnchors || rawAnchors.length === 0) {
+      return renderFormattedSlice(paragraph, 0, text.length, 'fmt');
+    }
+    const paraAnchors = rawAnchors
       .map((anchor) => ({
         anchor,
         start: Math.max(0, Math.min(anchor.startOffset, text.length)),
@@ -479,7 +491,7 @@ export const BookPane: React.FC<BookPaneProps> = ({
         ))}
     </div>
   );
-};
+});
 
 interface EpubImageProps {
   paragraph: BookParagraph;
