@@ -405,6 +405,19 @@ export async function updateBookTtsLocator(
   emitLocalDataChange('progress', id);
 }
 
+export async function updateBookMeta(
+  id: string,
+  patch: { title: string; author: string }
+): Promise<void> {
+  const db = await getDb();
+  const now = Date.now();
+  await db.execute(
+    'UPDATE books SET title = $1, author = $2, updated_at = $3 WHERE id = $4',
+    [patch.title.trim(), patch.author.trim(), now, id]
+  );
+  emitLocalDataChange('content', id);
+}
+
 export async function loadAnnotations(bookId: string): Promise<BookAnnotations | null> {
   const db = await getDb();
   const [anchorRows, cardRows, edgeRows] = await Promise.all([

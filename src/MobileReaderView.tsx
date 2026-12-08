@@ -190,6 +190,7 @@ export default function MobileReaderView({
   const [showTts, setShowTts] = useState(false);
   const [cropMode, setCropMode] = useState(false);
   const [chromeHidden, setChromeHidden] = useState(false);
+  const [scrubProgress, setScrubProgress] = useState<number | null>(null);
   const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
   const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
@@ -1287,7 +1288,17 @@ export default function MobileReaderView({
   );
 
   return (
-    <div className={`mobile-reader ${chromeHidden ? 'is-chrome-hidden' : ''}`}>
+    <div
+      className={[
+        'mobile-reader',
+        chromeHidden ? 'is-chrome-hidden' : '',
+        settings.textJustify !== false ? 'is-text-justify' : '',
+        settings.pdfDarkInvert !== false ? 'is-pdf-dark-invert' : '',
+        showTts ? 'has-tts-open' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <header className="mobile-topbar">
         <button
           type="button"
@@ -1465,6 +1476,7 @@ export default function MobileReaderView({
             initialLocator={book.ttsLocator}
             paragraphs={docFormat === 'pdf' ? pdfTtsParagraphs : paragraphs}
             extractingProgress={docFormat === 'pdf' ? pdfTtsExtracting : null}
+            isMobileLayout={true}
             getCurrentVisibleParagraphId={() => {
               const scroller = scrollRef.current;
               const host = contentHostRef.current;
@@ -1515,6 +1527,69 @@ export default function MobileReaderView({
             }}
           />
         </Suspense>
+      )}
+
+      {docReady && (
+        <div className="mobile-immersive-status" aria-hidden="true">
+          <span className="mobile-immersive-status__chapter">
+            {activeTocIndex >= 0 && toc[activeTocIndex]
+              ? toc[activeTocIndex].label
+              : bookTitle}
+          </span>
+          <span className="mobile-immersive-status__pct">
+            {Math.round((scrubProgress ?? readingProgress) * 100)}%
+          </span>
+        </div>
+      )}
+
+      {docReady && !showTts && !cropMode && (
+        <div className="mobile-progress-scrubber" aria-label="快速跳转阅读进度">
+          <span className="mobile-progress-scrubber__pct">
+            {Math.round((scrubProgress ?? readingProgress) * 100)}%
+          </span>
+          <input
+            type="range"
+            className="mobile-progress-scrubber__range"
+            min={0}
+            max={1000}
+            value={Math.round((scrubProgress ?? readingProgress) * 1000)}
+            onChange={(e) => setScrubProgress(Number(e.target.value) / 1000)}
+            onTouchEnd={() => {
+              if (scrubProgress === null) return;
+              const scroller = scrollRef.current;
+              const targetRatio = scrubProgress;
+              setScrubProgress(null);
+              if (!scroller) return;
+              const prevTop = scroller.scrollTop;
+              const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+              scroller.scrollTo({ top: Math.round(maxScroll * targetRatio), behavior: 'auto' });
+              setReadingProgress(targetRatio);
+              showToast(`已跳转至 ${Math.round(targetRatio * 100)}%`, {
+                actionLabel: '返回原位',
+                onAction: () => {
+                  scroller.scrollTo({ top: prevTop, behavior: 'smooth' });
+                },
+              });
+            }}
+            onMouseUp={() => {
+              if (scrubProgress === null) return;
+              const scroller = scrollRef.current;
+              const targetRatio = scrubProgress;
+              setScrubProgress(null);
+              if (!scroller) return;
+              const prevTop = scroller.scrollTop;
+              const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+              scroller.scrollTo({ top: Math.round(maxScroll * targetRatio), behavior: 'auto' });
+              setReadingProgress(targetRatio);
+              showToast(`已跳转至 ${Math.round(targetRatio * 100)}%`, {
+                actionLabel: '返回原位',
+                onAction: () => {
+                  scroller.scrollTo({ top: prevTop, behavior: 'smooth' });
+                },
+              });
+            }}
+          />
+        </div>
       )}
 
       <nav className="mobile-bottom-bar" aria-label="阅读工具栏">

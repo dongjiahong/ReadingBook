@@ -8,6 +8,7 @@ import {
   loadAnnotations,
   loadSettings,
   saveSettings,
+  updateBookMeta,
   updateBookProgress,
 } from './services/db';
 import {
@@ -29,7 +30,7 @@ import { useBackHandler } from './utils/backStack';
 import { invalidateEpubParseCache } from './utils/epubParseCache';
 import { cleanupOrphanImages, deleteStoredImage } from './utils/imageStore';
 import { isMacDesktopRuntime, useIsMobileLayout } from './utils/platform';
-import { resolveReaderTheme, useSystemTheme } from './utils/theme';
+import { isDarkReaderTheme, resolveReaderTheme, useSystemTheme } from './utils/theme';
 
 const ReaderView = lazy(() => import('./ReaderView'));
 const MobileReaderView = lazy(() => import('./MobileReaderView'));
@@ -68,8 +69,22 @@ export default function App() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shelfToast, setShelfToast] = useState<{
+    message: string;
+    book?: BookRecord;
+  } | null>(null);
+  const shelfToastTimerRef = useRef<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<BookRecord | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+
+  const showShelfToast = useCallback((message: string, book?: BookRecord) => {
+    setShelfToast({ message, book });
+    if (shelfToastTimerRef.current) window.clearTimeout(shelfToastTimerRef.current);
+    shelfToastTimerRef.current = window.setTimeout(() => {
+      shelfToastTimerRef.current = null;
+      setShelfToast(null);
+    }, 4000);
+  }, []);
 
   useBackHandler(showSettings, () => setShowSettings(false));
   useBackHandler(showSync, () => setShowSync(false));
@@ -124,8 +139,9 @@ export default function App() {
   }, [desktop, refreshBooks, runOrphanImageCleanup]);
 
   useEffect(() => {
-    document.documentElement.style.colorScheme =
-      resolvedTheme === 'dark' ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = isDarkReaderTheme(resolvedTheme)
+      ? 'dark'
+      : 'light';
   }, [resolvedTheme]);
 
   useEffect(() => {
@@ -232,13 +248,25 @@ export default function App() {
     try {
       const book = await importBookFromDisk();
       await refreshBooks();
-      if (book) setActiveBookId(null);
+      if (book) {
+        setActiveBookId(null);
+        showShelfToast(`已导入《${book.title}》`, book);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '导入失败');
     } finally {
       setImporting(false);
     }
-  }, [desktop, importing, refreshBooks]);
+  }, [desktop, importing, refreshBooks, showShelfToast]);
+
+  const handleUpdateBookMeta = useCallback(
+    async (bookId: string, patch: { title: string; author: string }) => {
+      await updateBookMeta(bookId, patch);
+      await refreshBooks();
+      showShelfToast('已更新书籍信息');
+    },
+    [refreshBooks, showShelfToast]
+  );
 
   const handleDeleteBook = useCallback((book: BookRecord) => {
     setPendingDelete(book);
@@ -285,9 +313,9 @@ export default function App() {
 
   return (
     <div
-      className={`app-root theme-${resolvedTheme} ${isMacDesktop ? 'is-desktop' : ''} ${
-        isMobile ? 'is-mobile' : ''
-      }`}
+      className={`app-root ${resolvedTheme === 'ink' ? 'theme-dark ' : ''}theme-${resolvedTheme} ${
+        isMacDesktop ? 'is-desktop' : ''
+      } ${isMobile ? 'is-mobile' : ''}`}
     >
       {activeBook ? (
         <Suspense fallback={<div className="app-loading-fallback" />}>
@@ -344,6 +372,7 @@ export default function App() {
           onImport={handleImport}
           onOpen={handleOpenBook}
           onDelete={handleDeleteBook}
+          onUpdateBookMeta={handleUpdateBookMeta}
           onOpenSettings={() => setShowSettings(true)}
           onOpenSync={() => setShowSync(true)}
         />
@@ -404,6 +433,25 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {shelfToast && !activeBook && (
+        <div className="desktop-toast" role="status" aria-live="polite">
+          <span>{shelfToast.message}</span>
+          {shelfToast.book && (
+            <button
+              type="button"
+              className="desktop-toast__action"
+              onClick={() => {
+                const target = shelfToast.book!;
+                setShelfToast(null);
+                void handleOpenBook(target);
+              }}
+            >
+              立即阅读
+            </button>
+          )}
         </div>
       )}
     </div>

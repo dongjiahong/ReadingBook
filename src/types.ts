@@ -118,7 +118,7 @@ export interface SyncPeerRecord {
   lastPort: number | null;
 }
 
-export type ResolvedReaderTheme = 'light' | 'sepia' | 'dark';
+export type ResolvedReaderTheme = 'light' | 'paper' | 'sepia' | 'ink' | 'dark';
 export type ReaderTheme = 'system' | ResolvedReaderTheme;
 export type ReaderFont = 'system' | 'serif' | 'sans';
 
@@ -134,6 +134,10 @@ export interface ReaderSettings {
   showAnnotatorShortcuts?: boolean;
   /** 阅读时是否在顶部悬浮显示当前章节的目录标题（默认开启）。 */
   showFloatingTocTitle?: boolean;
+  /** 深色主题下对 PDF 页面启用护眼反色滤镜（默认开启）。 */
+  pdfDarkInvert?: boolean;
+  /** 正文段落启用两端对齐排版（默认开启）。 */
+  textJustify?: boolean;
 }
 
 export interface BookAnnotations {

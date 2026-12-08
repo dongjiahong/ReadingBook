@@ -74,6 +74,8 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
   onPreviewImage,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [copied, setCopied] = useState(false);
   const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
   const [keyboardMetrics, setKeyboardMetrics] = useState<{
@@ -81,6 +83,7 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
     viewportHeight: number;
   }>({ insetBottom: 0, viewportHeight: 0 });
 
+  const dragStartYRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingImageCardIdRef = useRef<string | null>(null);
   const textareaMapRef = useRef<Map<string, HTMLTextAreaElement>>(new Map());
@@ -88,6 +91,8 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
   useEffect(() => {
     if (!anchor) {
       setExpanded(false);
+      setDragOffsetY(0);
+      setIsDraggingSheet(false);
       setCopied(false);
       setFocusedCardId(null);
     }
@@ -199,19 +204,53 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
     anchor.style === 'highlight' ? 'underline' : 'highlight';
   const keyboardOpen = keyboardMetrics.insetBottom > 0;
 
-  const sheetStyle: React.CSSProperties | undefined = keyboardOpen
-    ? {
-        height: `${Math.max(
-          260,
-          Math.min(
-            Math.round(keyboardMetrics.viewportHeight * (expanded ? 0.94 : 0.78)),
-            keyboardMetrics.viewportHeight - 16
-          )
-        )}px`,
-        maxHeight: `${Math.max(260, keyboardMetrics.viewportHeight - 12)}px`,
-        paddingBottom: 0,
-      }
-    : undefined;
+  const sheetStyle: React.CSSProperties = {
+    ...(keyboardOpen
+      ? {
+          height: `${Math.max(
+            260,
+            Math.min(
+              Math.round(keyboardMetrics.viewportHeight * (expanded ? 0.94 : 0.78)),
+              keyboardMetrics.viewportHeight - 16
+            )
+          )}px`,
+          maxHeight: `${Math.max(260, keyboardMetrics.viewportHeight - 12)}px`,
+          paddingBottom: 0,
+        }
+      : {}),
+    ...(dragOffsetY !== 0
+      ? {
+          transform: `translateY(${Math.max(-36, dragOffsetY)}px)`,
+          transition: 'none',
+        }
+      : {}),
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    dragStartYRef.current = e.touches[0].clientY;
+    setIsDraggingSheet(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - dragStartYRef.current;
+    setDragOffsetY(dy);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const dy = dragOffsetY;
+    dragStartYRef.current = null;
+    setIsDraggingSheet(false);
+    setDragOffsetY(0);
+    if (dy > 85) {
+      if (expanded) setExpanded(false);
+      else onClose();
+    } else if (dy < -45) {
+      setExpanded(true);
+    }
+  };
 
   return (
     <div
@@ -227,13 +266,19 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
       <section
         className={`mobile-sheet ${expanded ? 'is-expanded' : ''} ${
           keyboardOpen ? 'is-keyboard-open' : ''
-        }`}
+        } ${isDraggingSheet ? 'is-dragging' : ''}`}
         style={sheetStyle}
         role="dialog"
         aria-label="批注详情"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mobile-sheet__handle-bar" onClick={() => setExpanded((v) => !v)}>
+        <div
+          className="mobile-sheet__handle-bar"
+          onClick={() => setExpanded((v) => !v)}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
           <span className="mobile-sheet__handle" />
         </div>
 

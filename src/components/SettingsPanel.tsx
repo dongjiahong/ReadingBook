@@ -36,7 +36,9 @@ interface SettingsPanelProps {
 const THEMES: { value: ReaderTheme; label: string; bg: string; fg: string }[] = [
   { value: 'system', label: '跟随系统', bg: '#ffffff', fg: '#1f2328' },
   { value: 'light', label: '浅色', bg: '#ffffff', fg: '#1f2328' },
+  { value: 'paper', label: '素纸', bg: '#f4f1eb', fg: '#272b2c' },
   { value: 'sepia', label: '护眼', bg: '#f6eedc', fg: '#3a342a' },
+  { value: 'ink', label: '松墨', bg: '#1c2325', fg: '#d6dbd9' },
   { value: 'dark', label: '深色', bg: '#1b1f24', fg: '#e5eaf0' },
 ];
 
@@ -401,6 +403,54 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 onClick={() =>
                   onChange({
                     showFloatingTocTitle: settings.showFloatingTocTitle === false,
+                  })
+                }
+              >
+                <span className="sync-switch__thumb" />
+              </button>
+            </div>
+
+            <div className="sync-auto-row">
+              <div className="sync-auto-row__text">
+                <div className="sync-auto-row__title">正文两端对齐排版</div>
+                <div className="sync-auto-row__desc">
+                  让长段中文左右边缘齐整如纸质书，关闭后恢复左对齐。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.textJustify !== false}
+                className={`sync-switch ${
+                  settings.textJustify !== false ? 'is-on' : ''
+                }`}
+                onClick={() =>
+                  onChange({
+                    textJustify: settings.textJustify === false,
+                  })
+                }
+              >
+                <span className="sync-switch__thumb" />
+              </button>
+            </div>
+
+            <div className="sync-auto-row">
+              <div className="sync-auto-row__text">
+                <div className="sync-auto-row__title">深色模式 PDF 护眼反色</div>
+                <div className="sync-auto-row__desc">
+                  夜间阅读白底 PDF 时自动反色为柔和暗底，不再刺眼。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.pdfDarkInvert !== false}
+                className={`sync-switch ${
+                  settings.pdfDarkInvert !== false ? 'is-on' : ''
+                }`}
+                onClick={() =>
+                  onChange({
+                    pdfDarkInvert: settings.pdfDarkInvert === false,
                   })
                 }
               >

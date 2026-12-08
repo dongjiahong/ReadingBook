@@ -102,3 +102,7 @@ export function resolveReaderTheme(
   }
   return theme;
 }
+
+export function isDarkReaderTheme(theme: ResolvedReaderTheme): boolean {
+  return theme === 'dark' || theme === 'ink';
+}

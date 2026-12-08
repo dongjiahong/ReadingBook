@@ -15,6 +15,8 @@ import {
   ListTree,
   Loader2,
   MessageSquarePlus,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   PlusCircle,
   Redo2,
@@ -223,6 +225,7 @@ export default function ReaderView({
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
   const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
@@ -2909,7 +2912,17 @@ export default function ReaderView({
   ]);
 
   return (
-    <div className="app-shell">
+    <div
+      className={[
+        'app-shell',
+        focusMode ? 'is-focus-mode' : '',
+        settings.textJustify !== false ? 'is-text-justify' : '',
+        settings.pdfDarkInvert !== false ? 'is-pdf-dark-invert' : '',
+        showTts ? 'has-tts-open' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <header className="topbar" data-tauri-drag-region>
         <div className="topbar__left" data-tauri-drag-region>
           <button
@@ -2920,44 +2933,48 @@ export default function ReaderView({
           >
             <ArrowLeft size={16} />
           </button>
-          {toc.length > 0 && (
+
+          <div className="topbar__seg-group" role="group" aria-label="阅读面板">
+            {toc.length > 0 && (
+              <button
+                type="button"
+                data-toc-toggle="true"
+                className={`topbar__seg-btn ${showToc ? 'is-active' : ''}`}
+                title="目录"
+                onClick={() => {
+                  setShowReviewDrawer(false);
+                  setShowToc((visible) => !visible);
+                }}
+              >
+                <ListTree size={14} />
+              </button>
+            )}
             <button
               type="button"
-              data-toc-toggle="true"
-              className={`topbar__icon-btn ${showToc ? 'is-active' : ''}`}
-              title="目录"
+              data-review-toggle="true"
+              className={`topbar__seg-btn ${showReviewDrawer ? 'is-active' : ''}`}
+              title="批注复盘列表（按颜色与附图筛选）"
               onClick={() => {
-                setShowReviewDrawer(false);
-                setShowToc((visible) => !visible);
+                setShowToc(false);
+                setShowReviewDrawer((visible) => !visible);
               }}
             >
-              <ListTree size={15} />
+              <Bookmark size={14} />
             </button>
-          )}
-          <button
-            type="button"
-            data-review-toggle="true"
-            className={`topbar__icon-btn ${showReviewDrawer ? 'is-active' : ''}`}
-            title="批注复盘列表（按颜色与附图筛选）"
-            onClick={() => {
-              setShowToc(false);
-              setShowReviewDrawer((visible) => !visible);
-            }}
-          >
-            <Bookmark size={15} />
-          </button>
-          <button
-            type="button"
-            className={`topbar__icon-btn ${showGallery ? 'is-active' : ''}`}
-            title="图卡复盘画廊与闪卡模式"
-            onClick={() => {
-              setShowToc(false);
-              setShowReviewDrawer(false);
-              setShowGallery(true);
-            }}
-          >
-            <Images size={15} />
-          </button>
+            <button
+              type="button"
+              className={`topbar__seg-btn ${showGallery ? 'is-active' : ''}`}
+              title="图卡复盘画廊与闪卡模式"
+              onClick={() => {
+                setShowToc(false);
+                setShowReviewDrawer(false);
+                setShowGallery(true);
+              }}
+            >
+              <Images size={14} />
+            </button>
+          </div>
+
           <button
             type="button"
             className={`topbar__icon-btn ${showTts ? 'is-active' : ''}`}
@@ -3045,27 +3062,31 @@ export default function ReaderView({
             </>
           )}
 
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            title="撤销 (⌘Z)"
-            disabled={!historyState.canUndo}
-            onClick={handleUndo}
-          >
-            <Undo2 size={15} />
-          </button>
+          {!focusMode && (
+            <>
+              <button
+                type="button"
+                className="topbar__icon-btn"
+                title="撤销 (⌘Z)"
+                disabled={!historyState.canUndo}
+                onClick={handleUndo}
+              >
+                <Undo2 size={15} />
+              </button>
 
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            title="重做 (⇧⌘Z)"
-            disabled={!historyState.canRedo}
-            onClick={handleRedo}
-          >
-            <Redo2 size={15} />
-          </button>
+              <button
+                type="button"
+                className="topbar__icon-btn"
+                title="重做 (⇧⌘Z)"
+                disabled={!historyState.canRedo}
+                onClick={handleRedo}
+              >
+                <Redo2 size={15} />
+              </button>
 
-          <span className="topbar__divider" />
+              <span className="topbar__divider" />
+            </>
+          )}
 
           {exportNotice && <span className="topbar__notice">{exportNotice}</span>}
 
@@ -3087,6 +3108,22 @@ export default function ReaderView({
             <Download size={15} />
           </button>
 
+          <button
+            type="button"
+            className={`topbar__icon-btn ${focusMode ? 'is-active' : ''}`}
+            title={focusMode ? '退出专注阅读，展开右侧批注画布' : '专注阅读模式（隐藏右侧画布居中阅读）'}
+            onClick={() => {
+              setFocusMode((v) => {
+                const next = !v;
+                showDesktopToast(next ? '已进入专注阅读模式' : '已展开批注画布');
+                return next;
+              });
+              setTimeout(bumpSync, 120);
+            }}
+          >
+            {focusMode ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}
+          </button>
+
           {syncRuntime && onOpenSync && (
             <SyncStatusBadge
               runtime={syncRuntime}
@@ -3105,6 +3142,11 @@ export default function ReaderView({
             <Settings size={15} />
           </button>
         </div>
+        {docReady && (
+          <div className="topbar__progress-line" aria-hidden="true">
+            <span style={{ width: `${Math.min(100, Math.round(readingProgress * 100))}%` }} />
+          </div>
+        )}
       </header>
 
       {showToc && (
@@ -3599,6 +3641,7 @@ export default function ReaderView({
             initialLocator={book.ttsLocator}
             paragraphs={docFormat === 'pdf' ? pdfTtsParagraphs : paragraphs}
             extractingProgress={docFormat === 'pdf' ? pdfTtsExtracting : null}
+            anchorLeftPx={focusMode ? undefined : bookWidth + 18}
             getCurrentVisibleParagraphId={() => {
               const el = unifiedScrollRef.current;
               const bookEl = bookStickyRef.current;

@@ -3975,3 +3975,399 @@ body,
 .gallery-grid::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* ==========================================================================
+   Phase 2: Paper & Ink Themes, Focus Mode, Topbar Polish & Procedural Covers
+   ========================================================================== */
+
+/* 素纸 (Paper) — 高级温润暖象牙宣纸与深青墨文字 */
+.theme-paper {
+  --bg-app: #ece8df;
+  --bg-book: #f4f1eb;
+  --bg-canvas: #efece4;
+  --bg-surface: #f2efe8;
+  --bg-elevated: #f7f4ee;
+  --bg-subtle: #e9e5dc;
+  --bg-reader-alt: #e6e2d8;
+  --border-subtle: #dcd7cc;
+  --border-strong: #c9c3b6;
+  --text-main: #272b2c;
+  --text-muted: #6f6d66;
+  --text-strong: #1b2224;
+  --canvas-dot: #cec8bc;
+  --hover-bg: #e5e0d6;
+  --placeholder-bg: #ece8df;
+  --textarea-focus: rgba(255, 253, 248, 0.72);
+  --card-bg: rgba(248, 245, 239, 0.97);
+  --quote-bg: #eae6dc;
+  --review-bg: #f6f0dc;
+  --review-border: #dfd3b0;
+  --revision-bg: #eef4ec;
+  --revision-border: #c8dbc4;
+  --thought-bg: #edf1f4;
+  --thought-border: #c5d1dc;
+}
+
+.theme-paper .shelf__import,
+.theme-paper .shelf-hero__cta {
+  background: #212d30;
+  border-color: #212d30;
+  color: #f4f1eb;
+}
+
+.theme-paper .anno-card--accent-amber {
+  background: #f7f1de;
+  border-color: #e0d3ae;
+}
+.theme-paper .anno-card--accent-green {
+  background: #eef4ec;
+  border-color: #c7d9c2;
+}
+.theme-paper .anno-card--accent-rose {
+  background: #f7eceb;
+  border-color: #e2c5c3;
+}
+.theme-paper .anno-card--accent-blue {
+  background: #edf2f5;
+  border-color: #c5d3de;
+}
+
+/* 松墨 (Ink) — 沉稳微青松烟墨底与柔雾宣纸白文字 */
+.theme-ink {
+  --bg-app: #151b1d;
+  --bg-book: #1c2325;
+  --bg-canvas: #171d1f;
+  --bg-surface: #1a2123;
+  --bg-elevated: #222b2e;
+  --bg-subtle: #20282b;
+  --bg-reader-alt: #121719;
+  --border-subtle: #2a3438;
+  --border-strong: #39464b;
+  --text-main: #d6dbd9;
+  --text-muted: #889699;
+  --text-strong: #eaeceb;
+  --canvas-dot: #2d373b;
+  --hover-bg: #253034;
+  --placeholder-bg: #1f272a;
+  --textarea-focus: rgba(255, 255, 255, 0.06);
+  --card-bg: rgba(34, 43, 46, 0.96);
+  --quote-bg: #222b2e;
+  --review-bg: #2a281d;
+  --review-border: #4a452b;
+  --revision-bg: #1c2a26;
+  --revision-border: #2f4b43;
+  --thought-bg: #1d2730;
+  --thought-border: #2e4252;
+}
+
+.theme-ink .shelf__import,
+.theme-ink .shelf-hero__cta {
+  background: #e6e3dc;
+  border-color: #e6e3dc;
+  color: #1a2224;
+}
+
+.theme-ink .anno-card--accent-amber {
+  background: #2b291e;
+  border-color: #4d472c;
+}
+.theme-ink .anno-card--accent-green {
+  background: #1b2b27;
+  border-color: #2e4e46;
+}
+.theme-ink .anno-card--accent-rose {
+  background: #2e2026;
+  border-color: #543341;
+}
+.theme-ink .anno-card--accent-blue {
+  background: #1c2732;
+  border-color: #2f455a;
+}
+
+/* Global Accessible Focus Ring */
+button:focus-visible,
+[role='button']:focus-visible,
+input:focus-visible {
+  outline: 2px solid rgba(59, 130, 246, 0.55);
+  outline-offset: 1px;
+}
+
+.anno-card__textarea:focus-visible,
+.mobile-note-card__textarea:focus-visible,
+.search-modal__input:focus-visible,
+.shelf__search-input:focus-visible {
+  outline: none;
+}
+
+/* Topbar Segmented Panel Group & 2px Reading Progress Line */
+.topbar {
+  position: relative;
+}
+
+.topbar__seg-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 1px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.topbar__seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.topbar__seg-btn:hover {
+  color: var(--text-main);
+}
+
+.topbar__seg-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--text-strong);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.topbar__progress-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 32;
+}
+
+.topbar__progress-line span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #2563eb);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Desktop Focus Reading Mode */
+.app-shell.is-focus-mode .infinite-margin-canvas,
+.app-shell.is-focus-mode .bridge-svg-layer,
+.app-shell.is-focus-mode .canvas-floating-dock,
+.app-shell.is-focus-mode .pane-resizer {
+  display: none !important;
+}
+
+.app-shell.is-focus-mode .unified-stage {
+  width: 100%;
+  justify-content: center;
+  background: var(--bg-book);
+}
+
+.app-shell.is-focus-mode .book-sticky-col {
+  position: relative;
+  width: min(740px, 100%) !important;
+  box-shadow: none;
+}
+
+/* Typography Justify & TTS Bottom Safe Padding */
+.is-text-justify .book-prose {
+  text-align: justify;
+  text-justify: inter-ideograph;
+  text-wrap: pretty;
+}
+
+.app-shell.has-tts-open .book-page,
+.app-shell.has-tts-open .pdf-pages-container {
+  padding-bottom: 220px;
+}
+
+/* Dark Mode PDF Eye-Care Inversion & Refined 4-Color Highlights */
+.theme-dark .is-pdf-dark-invert .pdf-pages-container canvas {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.96) brightness(0.95);
+}
+
+.theme-dark .is-pdf-dark-invert .pdf-page-card {
+  background: #1b1f24 !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.36) !important;
+}
+
+.theme-dark .book-anchor--highlight,
+.theme-dark .book-anchor--highlight.book-anchor--amber {
+  background: rgba(234, 179, 8, 0.22);
+  border-bottom-color: #eab308;
+}
+
+.theme-dark .book-anchor--highlight.book-anchor--green {
+  background: rgba(34, 197, 94, 0.2);
+  border-bottom-color: #22c55e;
+}
+
+.theme-dark .book-anchor--highlight.book-anchor--rose {
+  background: rgba(244, 63, 94, 0.22);
+  border-bottom-color: #fb7185;
+}
+
+.theme-dark .book-anchor--highlight.book-anchor--blue {
+  background: rgba(59, 130, 246, 0.24);
+  border-bottom-color: #60a5fa;
+}
+
+/* 6-Theme Grid in SettingsPanel (3 × 2) */
+.theme-picker-v2 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+/* Procedural Hardcover Book Covers & Shelf Card Management Menu */
+.book-card__gen-cover {
+  width: 100%;
+  height: 100%;
+  padding: 12px 10px 12px 15px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.book-card__gen-cover.is-compact {
+  padding: 7px 6px 7px 11px;
+}
+
+.book-card__gen-frame {
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 3px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.book-card__gen-cover.is-compact .book-card__gen-frame {
+  padding: 6px 5px;
+}
+
+.book-card__gen-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.book-card__gen-cover.is-compact .book-card__gen-title {
+  font-size: 10px;
+  -webkit-line-clamp: 3;
+}
+
+.book-card__gen-author {
+  font-size: 10px;
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-card__menu-wrap {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 6;
+}
+
+.book-card__more {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border: none;
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.book-card:hover .book-card__more,
+.book-card__menu-wrap.is-open .book-card__more {
+  opacity: 1;
+}
+
+.book-card__more:hover {
+  background: rgba(15, 23, 42, 0.86);
+}
+
+.book-card__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 112px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+
+.book-card__menu-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.book-card__menu-item:hover {
+  background: var(--hover-bg);
+}
+
+.book-card__menu-item.is-danger {
+  color: #dc2626;
+}
+
+.book-card__menu-item.is-danger:hover {
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.shelf-edit-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shelf-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+

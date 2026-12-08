@@ -3037,3 +3037,152 @@
     gap: 8px;
   }
 }
+
+/* ==========================================================================
+   Phase 2 Mobile & TTS Enhancements
+   ========================================================================== */
+
+/* TTS Drag Grip & Voice Preview Button */
+.tts-bar__drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  padding: 0 2px 0 4px;
+  cursor: grab;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.tts-bar__drag-grip:hover {
+  opacity: 1;
+}
+
+.tts-bar__top.is-draggable {
+  cursor: grab;
+}
+
+.tts-bar__top.is-draggable:active {
+  cursor: grabbing;
+}
+
+.voice-card__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.voice-card__preview:hover {
+  background: var(--hover-bg);
+  border-color: var(--border-strong);
+}
+
+.voice-card__preview.is-playing {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+/* Mobile Immersive Bottom Micro Status Bar (visible only when chrome is hidden) */
+.mobile-immersive-status {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: env(safe-area-inset-bottom, 0px);
+  height: 20px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10px;
+  color: var(--text-muted);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.2s ease;
+}
+
+.mobile-reader.is-chrome-hidden .mobile-immersive-status {
+  opacity: 0.72;
+}
+
+.mobile-immersive-status__chapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-immersive-status__pct {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mobile Quick Progress Scrubber above Bottom Bar */
+.mobile-progress-scrubber {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
+  height: 30px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 29;
+  transition: transform 0.22s ease, opacity 0.2s ease;
+}
+
+.mobile-reader.is-chrome-hidden .mobile-progress-scrubber {
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mobile-progress-scrubber__pct {
+  min-width: 34px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-progress-scrubber__range {
+  flex: 1;
+  height: 4px;
+  accent-color: #2563eb;
+  margin: 0;
+}
+
+/* Mobile Reader extra bottom padding when TTS is open */
+.mobile-reader.has-tts-open .book-page,
+.mobile-reader.has-tts-open .pdf-pages-container {
+  padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Mobile Shelf Card More Menu Button: subtle, non-intrusive */
+@media (max-width: 768px) {
+  .book-card__more {
+    opacity: 0.85;
+    width: 24px;
+    height: 24px;
+    background: rgba(15, 23, 42, 0.52);
+  }
+}
+

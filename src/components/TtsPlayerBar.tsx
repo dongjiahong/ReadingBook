@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Check,
   ChevronDown,
   ChevronUp,
   Crosshair,
+  GripHorizontal,
   Headphones,
   Loader2,
   Moon,
@@ -11,6 +13,7 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Square,
   Volume2,
   X,
 } from 'lucide-react';
@@ -26,6 +29,9 @@ import {
   type TtsSentence,
 } from '../utils/ttsEngine';
 
+const VOICE_PREVIEW_TEXT = '阅读不是被动接收，而是在字里行间建立属于自己的思考网络。';
+const voicePreviewCache = new Map<string, string>();
+
 interface TtsPlayerBarProps {
   open: boolean;
   bookId: string;
@@ -34,6 +40,10 @@ interface TtsPlayerBarProps {
   initialLocator?: string | null;
   paragraphs: BookParagraph[];
   extractingProgress?: { done: number; total: number } | null;
+  /** 桌面端非专注模式时传入左侧书栏右边缘 X 坐标，让听书栏自动停靠到右侧画布不挡正文。 */
+  anchorLeftPx?: number;
+  /** 移动端布局下默认以超薄单行胶囊呈现，点击正文空白处自动收起。 */
+  isMobileLayout?: boolean;
   getCurrentVisibleParagraphId?: () => string | null;
   onClose: () => void;
   onActiveParagraphChange?: (paragraphId: string | null) => void;
@@ -53,11 +63,15 @@ const SLEEP_OPTIONS = [
 ];
 const COLLAPSED_STORAGE_KEY = 'readingbook:tts-bar-collapsed';
 
-function readInitialCollapsed(): boolean {
+function readInitialCollapsed(isMobileLayout: boolean): boolean {
+  if (isMobileLayout) return true;
   try {
-    return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
+    const raw = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    // 默认以紧凑灵动胶囊启动，彻底不挡正文；用户主动展开后才记住展开态
+    if (raw === null) return true;
+    return raw === '1';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -75,6 +89,8 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   initialLocator,
   paragraphs,
   extractingProgress = null,
+  anchorLeftPx,
+  isMobileLayout = false,
   getCurrentVisibleParagraphId,
   onClose,
   onActiveParagraphChange,
@@ -100,7 +116,130 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const [sleepPickerOpen, setSleepPickerOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState<boolean>(readInitialCollapsed);
+  const [collapsed, setCollapsed] = useState<boolean>(() =>
+    readInitialCollapsed(isMobileLayout)
+  );
+  const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
+  const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+  const [previewLoadingVoiceId, setPreviewLoadingVoiceId] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+
+  const stopVoicePreview = useCallback(() => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current.src = '';
+      previewAudioRef.current = null;
+    }
+    setPreviewingVoiceId(null);
+    setPreviewLoadingVoiceId(null);
+  }, []);
+
+  useEffect(() => {
+    if (!voicePickerOpen) stopVoicePreview();
+  }, [voicePickerOpen, stopVoicePreview]);
+
+  useEffect(() => () => stopVoicePreview(), [stopVoicePreview]);
+
+  const handlePreviewVoice = useCallback(
+    async (voiceId: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (previewingVoiceId === voiceId) {
+        stopVoicePreview();
+        return;
+      }
+      stopVoicePreview();
+      setPreviewLoadingVoiceId(voiceId);
+      try {
+        let url = voicePreviewCache.get(voiceId);
+        if (!url) {
+          const mp3Buffer = await invoke<ArrayBuffer>('tts_synthesize', {
+            text: VOICE_PREVIEW_TEXT,
+            voice: voiceId,
+          });
+          const blob = new Blob([mp3Buffer], { type: 'audio/mpeg' });
+          url = URL.createObjectURL(blob);
+          voicePreviewCache.set(voiceId, url);
+        }
+        const audio = new Audio(url);
+        previewAudioRef.current = audio;
+        audio.onended = () => {
+          setPreviewingVoiceId(null);
+        };
+        audio.onerror = () => {
+          setPreviewingVoiceId(null);
+        };
+        setPreviewLoadingVoiceId(null);
+        setPreviewingVoiceId(voiceId);
+        await audio.play();
+      } catch {
+        setPreviewLoadingVoiceId(null);
+        setPreviewingVoiceId(null);
+      }
+    },
+    [previewingVoiceId, stopVoicePreview]
+  );
+
+  const handleBarDragMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (isMobileLayout) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, input, select')) return;
+      const barEl = barRef.current;
+      if (!barEl) return;
+      e.preventDefault();
+      const rect = barEl.getBoundingClientRect();
+      const startMouseX = e.clientX;
+      const startMouseY = e.clientY;
+      const origLeft = rect.left;
+      const origTop = rect.top;
+      const width = rect.width;
+      const height = rect.height;
+      let moved = false;
+
+      const onMove = (moveEvt: MouseEvent) => {
+        const dx = moveEvt.clientX - startMouseX;
+        const dy = moveEvt.clientY - startMouseY;
+        if (!moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+        moved = true;
+        const clampedLeft = Math.max(
+          12,
+          Math.min(window.innerWidth - width - 12, origLeft + dx)
+        );
+        const clampedTop = Math.max(
+          54,
+          Math.min(window.innerHeight - height - 12, origTop + dy)
+        );
+        setDragPos({ left: Math.round(clampedLeft), top: Math.round(clampedTop) });
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [isMobileLayout]
+  );
+
+  // 移动端展开态点击正文阅读区自动收起回单行胶囊，绝不赖在正文上挡字
+  useEffect(() => {
+    if (!open || !isMobileLayout || collapsed || voicePickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.tts-bar, .voice-sheet-backdrop')) return;
+      if (target.closest('.mobile-reader__scroll')) {
+        setCollapsed(true);
+        setSpeedPickerOpen(false);
+        setSleepPickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [open, isMobileLayout, collapsed, voicePickerOpen]);
 
   const handleToggleCollapsed = useCallback((next: boolean) => {
     setCollapsed(next);
@@ -450,13 +589,32 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       ? '朗读中'
       : '已暂停';
 
+  // 桌面端智能停靠：默认挪出左侧书页，停靠到右侧画布左下角；支持自由拖拽，双击复位
+  const barPositionStyle: React.CSSProperties | undefined = (() => {
+    if (isMobileLayout) return undefined;
+    if (dragPos) {
+      return { left: `${dragPos.left}px`, top: `${dragPos.top}px`, bottom: 'auto' };
+    }
+    if (typeof anchorLeftPx === 'number' && typeof window !== 'undefined') {
+      const estWidth = isCollapsed ? 420 : 440;
+      const maxLeft = Math.max(16, window.innerWidth - estWidth - 18);
+      const dockedLeft = Math.min(Math.max(16, anchorLeftPx), maxLeft);
+      return { left: `${dockedLeft}px` };
+    }
+    return undefined;
+  })();
+
   return (
     <>
       {isCollapsed ? (
         <div
+          ref={barRef}
           className={`tts-bar tts-bar--collapsed ${playState.playing ? 'is-playing' : ''}`}
+          style={barPositionStyle}
           role="region"
           aria-label="在线听书灵动胶囊"
+          onMouseDown={handleBarDragMouseDown}
+          onDoubleClick={() => setDragPos(null)}
         >
           <div className="tts-bar__mini-progress" aria-hidden="true">
             <div
@@ -465,6 +623,14 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
             />
           </div>
           <div className="tts-bar__mini-row">
+            {!isMobileLayout && (
+              <span
+                className="tts-bar__drag-grip"
+                title="按住拖动听书胶囊到任意位置（双击复位）"
+              >
+                <GripHorizontal size={13} />
+              </span>
+            )}
             <button
               type="button"
               className="tts-bar__mini-play-btn"
@@ -528,14 +694,47 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
               <SkipForward size={14} />
             </button>
 
-            <button
-              type="button"
-              className="tts-bar__mini-speed-btn"
-              title="点击切换倍速 ([ / ])"
-              onClick={() => handleStepSpeed(1)}
-            >
-              {formattedSpeed}
-            </button>
+            {getCurrentVisibleParagraphId && (
+              <button
+                type="button"
+                className="tts-bar__mini-btn"
+                title="从当前阅读位置开始朗读 (L)"
+                aria-label="从当前位置朗读"
+                onClick={handleLocateCurrent}
+              >
+                <Crosshair size={13} />
+              </button>
+            )}
+
+            <div className="tts-popover-anchor">
+              <button
+                type="button"
+                className="tts-bar__mini-speed-btn"
+                title="选择朗读倍速 ([ / ])"
+                onClick={() => {
+                  setSleepPickerOpen(false);
+                  setSpeedPickerOpen((v) => !v);
+                }}
+              >
+                {formattedSpeed}
+              </button>
+              {speedPickerOpen && (
+                <div className="tts-mini-popover tts-mini-popover--speed" role="menu">
+                  {SPEED_OPTIONS.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className={`tts-mini-popover__item ${
+                        Math.abs(speed - opt) < 0.01 ? 'is-active' : ''
+                      }`}
+                      onClick={() => handleSetSpeed(opt)}
+                    >
+                      {opt.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <span className="tts-bar__mini-sep" aria-hidden="true" />
 
@@ -566,11 +765,18 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
         </div>
       ) : (
         <div
+          ref={barRef}
           className={`tts-bar tts-bar--expanded ${playState.playing ? 'is-playing' : ''}`}
+          style={barPositionStyle}
           role="region"
           aria-label="在线听书控制台"
         >
-          <div className="tts-bar__top">
+          <div
+            className={`tts-bar__top ${!isMobileLayout ? 'is-draggable' : ''}`}
+            title={!isMobileLayout ? '按住可拖动到任意位置，双击复位' : undefined}
+            onMouseDown={handleBarDragMouseDown}
+            onDoubleClick={() => setDragPos(null)}
+          >
             <div className="tts-bar__title">
               <span
                 className={`tts-wave ${playState.playing && !playState.loading ? 'is-active' : ''}`}
@@ -908,12 +1114,21 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                 <div className="voice-sheet__list">
                   {femaleVoices.map((v) => {
                     const active = v.id === voice;
+                    const isPreviewing = previewingVoiceId === v.id;
+                    const isPreviewLoading = previewLoadingVoiceId === v.id;
                     return (
-                      <button
+                      <div
                         key={v.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         className={`voice-card ${active ? 'is-active' : ''}`}
                         onClick={() => handleSelectVoice(v.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectVoice(v.id);
+                          }
+                        }}
                       >
                         <span className="voice-card__avatar is-female">女</span>
                         <div className="voice-card__meta">
@@ -925,12 +1140,27 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                           </div>
                           <div className="voice-card__desc">{v.desc}</div>
                         </div>
+                        <button
+                          type="button"
+                          className={`voice-card__preview ${isPreviewing ? 'is-playing' : ''}`}
+                          title={isPreviewing ? '停止试听' : '试听人声'}
+                          onClick={(e) => void handlePreviewVoice(v.id, e)}
+                        >
+                          {isPreviewLoading ? (
+                            <Loader2 size={12} className="topbar__spinner" />
+                          ) : isPreviewing ? (
+                            <Square size={10} />
+                          ) : (
+                            <Play size={11} style={{ marginLeft: '1px' }} />
+                          )}
+                          <span>{isPreviewing ? '停止' : '试听'}</span>
+                        </button>
                         {active && (
                           <span className="voice-card__check">
                             <Check size={14} />
                           </span>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -941,12 +1171,21 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                 <div className="voice-sheet__list">
                   {maleVoices.map((v) => {
                     const active = v.id === voice;
+                    const isPreviewing = previewingVoiceId === v.id;
+                    const isPreviewLoading = previewLoadingVoiceId === v.id;
                     return (
-                      <button
+                      <div
                         key={v.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         className={`voice-card ${active ? 'is-active' : ''}`}
                         onClick={() => handleSelectVoice(v.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectVoice(v.id);
+                          }
+                        }}
                       >
                         <span className="voice-card__avatar is-male">男</span>
                         <div className="voice-card__meta">
@@ -958,12 +1197,27 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                           </div>
                           <div className="voice-card__desc">{v.desc}</div>
                         </div>
+                        <button
+                          type="button"
+                          className={`voice-card__preview ${isPreviewing ? 'is-playing' : ''}`}
+                          title={isPreviewing ? '停止试听' : '试听人声'}
+                          onClick={(e) => void handlePreviewVoice(v.id, e)}
+                        >
+                          {isPreviewLoading ? (
+                            <Loader2 size={12} className="topbar__spinner" />
+                          ) : isPreviewing ? (
+                            <Square size={10} />
+                          ) : (
+                            <Play size={11} style={{ marginLeft: '1px' }} />
+                          )}
+                          <span>{isPreviewing ? '停止' : '试听'}</span>
+                        </button>
                         {active && (
                           <span className="voice-card__check">
                             <Check size={14} />
                           </span>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

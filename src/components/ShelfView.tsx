@@ -3,6 +3,8 @@ import {
   ArrowRight,
   BookOpen,
   Loader2,
+  MoreHorizontal,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -18,6 +20,25 @@ import { SyncStatusBadge } from './SyncStatusBadge';
 
 type ShelfSortKey = 'recent' | 'progress' | 'notes';
 
+const PROCEDURAL_COVERS: { bg: string; fg: string; accent: string }[] = [
+  { bg: 'linear-gradient(155deg, #2b3a4a 0%, #1c2733 100%)', fg: '#f3f6fa', accent: 'rgba(147, 197, 253, 0.35)' },
+  { bg: 'linear-gradient(155deg, #4a352d 0%, #2f201b 100%)', fg: '#fbf5ee', accent: 'rgba(251, 191, 36, 0.35)' },
+  { bg: 'linear-gradient(155deg, #27443b 0%, #192d27 100%)', fg: '#eefaf5', accent: 'rgba(110, 231, 183, 0.35)' },
+  { bg: 'linear-gradient(155deg, #3e3252 0%, #261e36 100%)', fg: '#f5f2fb', accent: 'rgba(196, 181, 253, 0.35)' },
+  { bg: 'linear-gradient(155deg, #54323c 0%, #361e26 100%)', fg: '#fdf2f5', accent: 'rgba(253, 164, 175, 0.35)' },
+  { bg: 'linear-gradient(155deg, #34444a 0%, #1f2b30 100%)', fg: '#f1f7f9', accent: 'rgba(125, 211, 252, 0.35)' },
+  { bg: 'linear-gradient(155deg, #4b432b 0%, #2e2919 100%)', fg: '#faf7ed', accent: 'rgba(253, 224, 71, 0.32)' },
+  { bg: 'linear-gradient(155deg, #2f3640 0%, #1b1f26 100%)', fg: '#f4f6f8', accent: 'rgba(156, 163, 175, 0.38)' },
+];
+
+function pickProceduralCover(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return PROCEDURAL_COVERS[hash % PROCEDURAL_COVERS.length];
+}
+
 interface ShelfViewProps {
   books: BookRecord[];
   desktop: boolean;
@@ -29,6 +50,7 @@ interface ShelfViewProps {
   onImport: () => void;
   onOpen: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
+  onUpdateBookMeta?: (bookId: string, patch: { title: string; author: string }) => Promise<void>;
   onOpenSettings: () => void;
   onOpenSync: () => void;
 }
@@ -50,12 +72,17 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   onImport,
   onOpen,
   onDelete,
+  onUpdateBookMeta,
   onOpenSettings,
   onOpenSync,
 }) => {
   const [statsByBook, setStatsByBook] = useState<Record<string, BookStats>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<ShelfSortKey>('recent');
+  const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
 
   useEffect(() => {
     if (!desktop || books.length === 0) return;
@@ -106,6 +133,27 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
     }
     return list;
   }, [books, searchQuery, sortBy, statsByBook]);
+
+  const openEditModal = (book: BookRecord) => {
+    setEditingBook(book);
+    setEditTitle(book.title);
+    setEditAuthor(book.author || '');
+  };
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBook || !onUpdateBookMeta || !editTitle.trim()) return;
+    setSavingMeta(true);
+    try {
+      await onUpdateBookMeta(editingBook.id, {
+        title: editTitle.trim(),
+        author: editAuthor.trim(),
+      });
+      setEditingBook(null);
+    } finally {
+      setSavingMeta(false);
+    }
+  };
 
   return (
     <div className="shelf">
@@ -229,6 +277,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
               book={book}
               stats={statsByBook[book.id]}
               onOpen={() => onOpen(book)}
+              onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
               onDelete={onDelete}
             />
           ))}
@@ -255,6 +304,82 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
           </p>
         )}
       </main>
+
+      {editingBook && (
+        <div className="settings-backdrop" onClick={() => setEditingBook(null)}>
+          <form
+            className="confirm-dialog shelf-edit-dialog"
+            role="dialog"
+            aria-label="编辑书籍信息"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleSaveMeta(e)}
+          >
+            <h2>编辑书籍信息</h2>
+            <label className="shelf-edit-field">
+              <span>书名</span>
+              <input
+                type="text"
+                className="sync-input"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                autoFocus
+                required
+              />
+            </label>
+            <label className="shelf-edit-field">
+              <span>作者</span>
+              <input
+                type="text"
+                className="sync-input"
+                placeholder="未知作者"
+                value={editAuthor}
+                onChange={(e) => setEditAuthor(e.target.value)}
+              />
+            </label>
+            <div className="confirm-dialog__actions">
+              <button
+                type="button"
+                className="confirm-dialog__cancel"
+                onClick={() => setEditingBook(null)}
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="img-annotator-confirm-primary"
+                disabled={savingMeta || !editTitle.trim()}
+              >
+                {savingMeta ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ProceduralCoverProps {
+  book: BookRecord;
+  compact?: boolean;
+}
+
+const ProceduralCover: React.FC<ProceduralCoverProps> = ({ book, compact = false }) => {
+  const palette = useMemo(() => pickProceduralCover(book.id), [book.id]);
+  return (
+    <div
+      className={`book-card__gen-cover ${compact ? 'is-compact' : ''}`}
+      style={{ background: palette.bg, color: palette.fg }}
+    >
+      <div
+        className="book-card__gen-frame"
+        style={{ borderColor: palette.accent }}
+      >
+        <div className="book-card__gen-title">{book.title}</div>
+        {!compact && book.author && (
+          <div className="book-card__gen-author">{book.author}</div>
+        )}
+      </div>
     </div>
   );
 };
@@ -307,9 +432,7 @@ const ContinueReadingHero: React.FC<ContinueReadingHeroProps> = ({
         {coverUrl ? (
           <img src={coverUrl} alt={`${book.title} 封面`} />
         ) : (
-          <div className="book-card__cover-fallback">
-            <BookOpen size={24} />
-          </div>
+          <ProceduralCover book={book} compact />
         )}
         <span className="book-card__spine" aria-hidden="true" />
       </div>
@@ -361,11 +484,19 @@ interface BookCardProps {
   book: BookRecord;
   stats?: BookStats;
   onOpen: () => void;
+  onEditMeta?: () => void;
   onDelete: (book: BookRecord) => void;
 }
 
-const BookCard: React.FC<BookCardProps> = ({ book, stats, onOpen, onDelete }) => {
+const BookCard: React.FC<BookCardProps> = ({
+  book,
+  stats,
+  onOpen,
+  onEditMeta,
+  onDelete,
+}) => {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -383,6 +514,17 @@ const BookCard: React.FC<BookCardProps> = ({ book, stats, onOpen, onDelete }) =>
     };
   }, [book.id, book.coverPath]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.book-card__menu-wrap')) return;
+      setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
+
   const percent = Math.round((book.progress ?? 0) * 100);
 
   return (
@@ -391,6 +533,10 @@ const BookCard: React.FC<BookCardProps> = ({ book, stats, onOpen, onDelete }) =>
       role="button"
       tabIndex={0}
       onClick={onOpen}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -402,22 +548,54 @@ const BookCard: React.FC<BookCardProps> = ({ book, stats, onOpen, onDelete }) =>
         {coverUrl ? (
           <img src={coverUrl} alt={`${book.title} 封面`} loading="lazy" />
         ) : (
-          <div className="book-card__cover-fallback">
-            <BookOpen size={22} />
-          </div>
+          <ProceduralCover book={book} />
         )}
         <span className="book-card__spine" aria-hidden="true" />
-        <button
-          type="button"
-          className="book-card__delete"
-          title="从书架移除"
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete(book);
-          }}
+        <div
+          className={`book-card__menu-wrap ${menuOpen ? 'is-open' : ''}`}
+          onClick={(e) => e.stopPropagation()}
         >
-          <Trash2 size={13} />
-        </button>
+          <button
+            type="button"
+            className="book-card__more"
+            title="管理书籍"
+            aria-label="管理书籍"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((v) => !v);
+            }}
+          >
+            <MoreHorizontal size={14} />
+          </button>
+          {menuOpen && (
+            <div className="book-card__menu" role="menu">
+              {onEditMeta && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onEditMeta();
+                  }}
+                >
+                  <Pencil size={12} />
+                  <span>编辑信息</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="book-card__menu-item is-danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(book);
+                }}
+              >
+                <Trash2 size={12} />
+                <span>移除书籍</span>
+              </button>
+            </div>
+          )}
+        </div>
         {book.format === 'pdf' && <span className="book-card__format">PDF</span>}
       </div>
 
