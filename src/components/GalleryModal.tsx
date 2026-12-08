@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Images,
   X,
 } from 'lucide-react';
+import { renderCardMarkdown } from './AnnotationCard';
 import { ANCHOR_COLORS } from './SelectionPopover';
 import { useBackHandler } from '../utils/backStack';
 import { createFullImageUrl, revokeObjectUrlIfBlob } from '../utils/imageStore';
@@ -76,6 +79,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [fullUrl, setFullUrl] = useState<string | null>(null);
+  const [quizMode, setQuizMode] = useState(false);
+  const [revealed, setRevealed] = useState(true);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  // 切卡或开关自测模式时，若处于自测模式则重新遮罩笔记以便主动回忆
+  useEffect(() => {
+    setRevealed(!quizMode);
+  }, [activeIndex, quizMode]);
 
   const allItems = useMemo<GalleryItem[]>(() => {
     const paraIndex = new Map<string, number>();
@@ -189,7 +200,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         if (activeIndex !== null) setActiveIndex(null);
         else onClose();
       } else if (activeIndex !== null && filtered.length > 0) {
-        if (e.key === 'ArrowRight') {
+        if (e.key === ' ' || e.code === 'Space') {
+          if (quizMode) {
+            e.preventDefault();
+            setRevealed((r) => !r);
+          }
+        } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           setActiveIndex((idx) =>
             idx === null ? 0 : (idx + 1) % filtered.length
@@ -204,7 +220,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, activeIndex, filtered.length, onClose]);
+  }, [open, activeIndex, filtered.length, onClose, quizMode]);
 
   if (!open) return null;
 
@@ -240,14 +256,27 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            className="topbar__icon-btn"
-            title="关闭 (Esc)"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {activeItem && (
+              <button
+                type="button"
+                className={`gallery-quiz-toggle ${quizMode ? 'is-active' : ''}`}
+                title="自测模式：先看图回忆，按 Space 或点击揭晓批注"
+                onClick={() => setQuizMode((v) => !v)}
+              >
+                {quizMode ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>{quizMode ? '自测中' : '自测模式'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="topbar__icon-btn"
+              title="关闭 (Esc)"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </header>
 
         {!activeItem && (
@@ -300,7 +329,32 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         )}
 
         {activeItem ? (
-          <div className="gallery-flashcard">
+          <div
+            className="gallery-flashcard"
+            onTouchStart={(e) => {
+              if (e.touches.length === 1) {
+                swipeStartRef.current = {
+                  x: e.touches[0].clientX,
+                  y: e.touches[0].clientY,
+                };
+              }
+            }}
+            onTouchEnd={(e) => {
+              const start = swipeStartRef.current;
+              swipeStartRef.current = null;
+              if (!start || filtered.length <= 1 || e.changedTouches.length === 0) return;
+              const dx = e.changedTouches[0].clientX - start.x;
+              const dy = e.changedTouches[0].clientY - start.y;
+              if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                setActiveIndex((idx) => {
+                  if (idx === null) return 0;
+                  return dx < 0
+                    ? (idx + 1) % filtered.length
+                    : (idx - 1 + filtered.length) % filtered.length;
+                });
+              }
+            }}
+          >
             <button
               type="button"
               className="gallery-nav-btn gallery-nav-btn--prev"
@@ -338,20 +392,34 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                   )}
                 </div>
 
-                {activeItem.card.body.trim() ? (
-                  <div className="gallery-flashcard__note">
-                    {activeItem.card.body.trim()}
-                  </div>
+                {quizMode && !revealed ? (
+                  <button
+                    type="button"
+                    className="gallery-quiz-mask"
+                    onClick={() => setRevealed(true)}
+                  >
+                    <Eye size={18} />
+                    <strong>先看图回忆结构与要点</strong>
+                    <span>点击此处或按 Space 揭晓批注笔记</span>
+                  </button>
                 ) : (
-                  <div className="gallery-flashcard__note gallery-flashcard__note--empty">
-                    （暂无文字笔记）
-                  </div>
-                )}
+                  <>
+                    {activeItem.card.body.trim() ? (
+                      <div className="gallery-flashcard__note">
+                        {renderCardMarkdown(activeItem.card.body.trim())}
+                      </div>
+                    ) : (
+                      <div className="gallery-flashcard__note gallery-flashcard__note--empty">
+                        （暂无文字笔记）
+                      </div>
+                    )}
 
-                {activeItem.anchor?.quote?.trim() && (
-                  <blockquote className="gallery-flashcard__quote">
-                    {activeItem.anchor.quote.trim()}
-                  </blockquote>
+                    {activeItem.anchor?.quote?.trim() && (
+                      <blockquote className="gallery-flashcard__quote">
+                        {activeItem.anchor.quote.trim()}
+                      </blockquote>
+                    )}
+                  </>
                 )}
 
                 <button

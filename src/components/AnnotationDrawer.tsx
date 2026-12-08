@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Image as ImageIcon, X } from 'lucide-react';
 import { ANCHOR_COLORS } from './SelectionPopover';
 import type {
@@ -6,6 +6,7 @@ import type {
   AnnotationCardItem,
   BookAnchor,
   BookParagraph,
+  TocEntry,
 } from '../types';
 import type { SearchResultAction } from './SearchModal';
 
@@ -13,6 +14,8 @@ interface AnnotationDrawerProps {
   anchors: BookAnchor[];
   cards: AnnotationCardItem[];
   paragraphs: BookParagraph[];
+  toc?: TocEntry[];
+  initialTagFilter?: string | null;
   onClose: () => void;
   onSelect: (action: SearchResultAction) => void;
 }
@@ -24,6 +27,7 @@ interface ReviewEntry {
   color: AnchorColor;
   quote: string;
   note: string;
+  tags: string[];
   imageCount: number;
   thumbUrl?: string;
   isPlainAnchor: boolean;
@@ -40,6 +44,12 @@ function resolveAnchorColor(anchor?: BookAnchor): AnchorColor {
   return 'amber';
 }
 
+function extractTags(text: string): string[] {
+  const matches = text.match(/#[\w\u4e00-\u9fa5/-]+/g);
+  if (!matches) return [];
+  return Array.from(new Set(matches));
+}
+
 const SWATCH_MAP: Record<AnchorColor, string> = {
   amber: '#eab308',
   green: '#16a34a',
@@ -51,16 +61,66 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
   anchors,
   cards,
   paragraphs,
+  toc = [],
+  initialTagFilter = null,
   onClose,
   onSelect,
 }) => {
   const [colorFilter, setColorFilter] = useState<ColorFilter>('all');
+  const [tagFilter, setTagFilter] = useState<string | null>(initialTagFilter);
   const [imagesOnly, setImagesOnly] = useState(false);
   const [cardsOnly, setCardsOnly] = useState(false);
+
+  useEffect(() => {
+    if (initialTagFilter) {
+      setTagFilter(initialTagFilter);
+    }
+  }, [initialTagFilter]);
 
   const allEntries = useMemo<ReviewEntry[]>(() => {
     const paraIndex = new Map<string, number>();
     paragraphs.forEach((p, idx) => paraIndex.set(p.id, idx));
+
+    // 建立有序章节索引，用于把每条批注定位到真实章节名
+    const epubTocSorted = toc
+      .filter((t) => t.kind === 'epub')
+      .map((t) => ({
+        label: t.label.trim(),
+        paraIdx: paraIndex.get(t.target) ?? -1,
+      }))
+      .filter((t) => t.paraIdx >= 0)
+      .sort((a, b) => a.paraIdx - b.paraIdx);
+
+    const pdfTocSorted = toc
+      .filter((t) => t.kind === 'pdf')
+      .map((t) => ({
+        label: t.label.trim(),
+        page: Number(t.target) || 0,
+      }))
+      .filter((t) => t.page > 0)
+      .sort((a, b) => a.page - b.page);
+
+    const resolveChapterLabel = (anchor?: BookAnchor): string => {
+      if (!anchor) return '自由卡片';
+      if (anchor.pdfPage) {
+        let matched = '';
+        for (const item of pdfTocSorted) {
+          if (item.page <= anchor.pdfPage) matched = item.label;
+          else break;
+        }
+        return matched ? `P.${anchor.pdfPage} · ${matched}` : `P.${anchor.pdfPage}`;
+      }
+      const pIdx = paraIndex.get(anchor.paragraphId);
+      if (pIdx !== undefined && epubTocSorted.length > 0) {
+        let matched = '';
+        for (const item of epubTocSorted) {
+          if (item.paraIdx <= pIdx) matched = item.label;
+          else break;
+        }
+        if (matched) return matched;
+      }
+      return '书页批注';
+    };
 
     const anchorById = new Map<string, BookAnchor>();
     for (const a of anchors) anchorById.set(a.id, a);
@@ -75,17 +135,14 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
           ? anchor.pdfPage * 10000
           : (paraIndex.get(anchor.paragraphId) ?? 900000) * 1000 + anchor.startOffset
         : 990000000 + Math.round(card.y);
-      const locationLabel = anchor?.pdfPage
-        ? `P.${anchor.pdfPage}`
-        : anchor
-          ? '书页批注'
-          : '自由卡片';
+      const locationLabel = resolveChapterLabel(anchor);
 
       list.push({
         key: `card-${card.id}`,
         color,
         quote: anchor?.quote?.trim() || '',
         note: card.body.trim(),
+        tags: extractTags(card.body),
         imageCount: card.images?.length ?? 0,
         thumbUrl: card.images?.[0]?.thumbUrl || undefined,
         isPlainAnchor: false,
@@ -101,19 +158,21 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
       const orderKey = anchor.pdfPage
         ? anchor.pdfPage * 10000
         : (paraIndex.get(anchor.paragraphId) ?? 900000) * 1000 + anchor.startOffset;
+      const chapter = resolveChapterLabel(anchor);
+      const styleLabel = anchor.style === 'highlight' ? '高亮' : '划线';
 
       list.push({
         key: `anchor-${anchor.id}`,
         color,
         quote: anchor.quote.trim(),
         note: '',
+        tags: [],
         imageCount: 0,
         isPlainAnchor: true,
-        locationLabel: anchor.pdfPage
-          ? `P.${anchor.pdfPage} · ${anchor.style === 'highlight' ? '高亮' : '划线'}`
-          : anchor.style === 'highlight'
-            ? '纯高亮'
-            : '纯划线',
+        locationLabel:
+          chapter === '书页批注'
+            ? `纯${styleLabel}`
+            : `${chapter} · ${styleLabel}`,
         orderKey,
         action: { kind: 'anchor', anchorId: anchor.id },
       });
@@ -121,7 +180,19 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
 
     list.sort((a, b) => a.orderKey - b.orderKey);
     return list;
-  }, [anchors, cards, paragraphs]);
+  }, [anchors, cards, paragraphs, toc]);
+
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of allEntries) {
+      for (const tag of item.tags) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12);
+  }, [allEntries]);
 
   const countsByColor = useMemo(() => {
     const counts: Record<AnchorColor, number> = {
@@ -137,11 +208,12 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
   const filtered = useMemo(() => {
     return allEntries.filter((item) => {
       if (colorFilter !== 'all' && item.color !== colorFilter) return false;
+      if (tagFilter && !item.tags.includes(tagFilter)) return false;
       if (imagesOnly && item.imageCount === 0) return false;
       if (cardsOnly && item.isPlainAnchor) return false;
       return true;
     });
-  }, [allEntries, colorFilter, imagesOnly, cardsOnly]);
+  }, [allEntries, colorFilter, tagFilter, imagesOnly, cardsOnly]);
 
   return (
     <aside className="review-drawer" aria-label="批注复盘列表">
@@ -204,7 +276,37 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
           >
             <span>仅看卡片</span>
           </button>
+          {tagFilter && (
+            <button
+              type="button"
+              className="review-chip is-active"
+              title="点击清除标签筛选"
+              onClick={() => setTagFilter(null)}
+            >
+              <span>{tagFilter}</span>
+              <X size={10} />
+            </button>
+          )}
         </div>
+
+        {allTags.length > 0 && (
+          <div className="review-drawer__toggle-row">
+            {allTags.map(([tag, count]) => (
+              <button
+                key={tag}
+                type="button"
+                className={`review-chip ${tagFilter === tag ? 'is-active' : ''}`}
+                onClick={() =>
+                  setTagFilter((prev) => (prev === tag ? null : tag))
+                }
+              >
+                <span>
+                  {tag} ({count})
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="review-drawer__list">
@@ -223,7 +325,9 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
                   className="review-item__dot"
                   style={{ background: SWATCH_MAP[item.color] }}
                 />
-                <span className="review-item__loc">{item.locationLabel}</span>
+                <span className="review-item__loc" title={item.locationLabel}>
+                  {item.locationLabel}
+                </span>
                 {item.imageCount > 0 && (
                   <span className="review-item__img-badge">
                     <ImageIcon size={10} />×{item.imageCount}

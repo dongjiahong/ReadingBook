@@ -4371,3 +4371,96 @@ input:focus-visible {
   color: var(--text-muted);
 }
 
+/* ============================================================
+   Phase 3 (P2): 闪卡自测遮罩、批注章节截断、灯箱缩放平移
+   ============================================================ */
+
+.gallery-quiz-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.gallery-quiz-toggle:hover {
+  color: var(--text-strong);
+  background: var(--hover-bg);
+}
+
+.gallery-quiz-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.gallery-quiz-mask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 92px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gallery-quiz-mask:hover {
+  background: var(--hover-bg);
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+
+.gallery-quiz-mask__hint {
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.gallery-flash__note p {
+  margin: 0 0 6px;
+}
+
+.gallery-flash__note p:last-child {
+  margin-bottom: 0;
+}
+
+.review-item__loc {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-lightbox-frame.is-zoomed {
+  cursor: grab;
+  overflow: hidden;
+}
+
+.image-lightbox-frame.is-zoomed.is-dragging {
+  cursor: grabbing;
+}
+
+.image-lightbox-zoom-pill {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0 9px;
+}
+
+

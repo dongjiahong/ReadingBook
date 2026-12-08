@@ -153,8 +153,10 @@ interface ReaderViewProps {
   book: BookRecord;
   settings: ReaderSettings;
   syncRuntime?: SyncRuntimeSnapshot;
+  initialJump?: { cardId?: string; anchorId?: string } | null;
+  onInitialJumpConsumed?: () => void;
   onBack: () => void;
-  onSwitchBook?: (bookId: string) => void;
+  onSwitchBook?: (bookId: string, jump?: { cardId?: string; anchorId?: string }) => void;
   onOpenSettings: () => void;
   onOpenSync?: () => void;
   onSettingsChange: (patch: Partial<ReaderSettings>) => void;
@@ -165,6 +167,8 @@ export default function ReaderView({
   book,
   settings,
   syncRuntime,
+  initialJump,
+  onInitialJumpConsumed,
   onBack,
   onSwitchBook,
   onOpenSettings,
@@ -223,6 +227,7 @@ export default function ReaderView({
   const tocListRef = useRef<HTMLDivElement | null>(null);
   const tocRafRef = useRef<number | null>(null);
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
+  const [drawerTagFilter, setDrawerTagFilter] = useState<string | null>(null);
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -400,6 +405,9 @@ export default function ReaderView({
   const [isPanningCanvas, setIsPanningCanvas] = useState(false);
   const [midLineMode, setMidLineMode] = useState<MidLineRoutingMode>('interline');
   const [previewImage, setPreviewImage] = useState<PreviewImageState | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [lightboxPan, setLightboxPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [lightboxDragging, setLightboxDragging] = useState(false);
   const previewImageRef = useRef<PreviewImageState | null>(null);
   previewImageRef.current = previewImage;
 
@@ -412,7 +420,16 @@ export default function ReaderView({
     if (current) revokeObjectUrlIfBlob(current.url);
     previewImageRef.current = null;
     setPreviewImage(null);
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+    setLightboxDragging(false);
   }, []);
+
+  useEffect(() => {
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+    setLightboxDragging(false);
+  }, [previewImage?.id]);
 
   // 仅释放内存中的 ObjectURL，绝不删除磁盘或数据库中的持久化图片。
   const revokeCardImageUrls = useCallback((list: AnnotationCardItem[]) => {
@@ -710,7 +727,10 @@ export default function ReaderView({
         return;
       }
       if (action.kind === 'other-book') {
-        onSwitchBook?.(action.bookId);
+        onSwitchBook?.(action.bookId, {
+          cardId: action.cardId,
+          anchorId: action.anchorId,
+        });
         return;
       }
       if (action.kind === 'paragraph') {
@@ -743,6 +763,7 @@ export default function ReaderView({
         return;
       }
       // kind === 'card': 展开祖先链并同时聚焦卡片与对应书页锚点
+      setFocusMode(false);
       const parentsByChild = new Map<string, string[]>();
       for (const edge of edgesRef.current) {
         const list = parentsByChild.get(edge.target);
@@ -768,7 +789,7 @@ export default function ReaderView({
       if (action.anchorId) setActiveAnchorId(action.anchorId);
       setRevealCardId(action.cardId);
     },
-    [bumpSync, onSwitchBook]
+    [bumpSync, flashElement, onSwitchBook]
   );
 
   const getAnchorLocalY = useCallback((anchorId: string): number | null => {
@@ -2327,6 +2348,7 @@ export default function ReaderView({
         anchorOffsetY: Math.round(candidateY - rawY),
       };
 
+      setFocusMode(false);
       setAnchors((prev) => [...prev, newAnchor]);
       setCards((prev) => [...prev, newCard]);
       setActiveAnchorId(anchorId);
@@ -2375,6 +2397,7 @@ export default function ReaderView({
             : a
         )
       );
+      setFocusMode(false);
       setCards((prev) => [...prev, newCard]);
       setAnchorActions(null);
       setActiveAnchorId(anchor.id);
@@ -2526,6 +2549,7 @@ export default function ReaderView({
         anchorOffsetY: Math.round(candidateY - rawY),
       };
 
+      setFocusMode(false);
       setAnchors((prev) => [...prev, newAnchor]);
       setCards((prev) => [...prev, newCard]);
       setActiveAnchorId(anchorId);
@@ -2595,6 +2619,7 @@ export default function ReaderView({
         anchorOffsetY: Math.round(candidateY - rawY),
       };
 
+      setFocusMode(false);
       setAnchors((prev) => [...prev, newAnchor]);
       setCards((prev) => [...prev, newCard]);
       setActiveAnchorId(anchorId);
@@ -2615,6 +2640,7 @@ export default function ReaderView({
       }
       return;
     }
+    setFocusMode(false);
     setAnchorActions(null);
     setSelectedCardId(targetId);
 
@@ -2644,6 +2670,7 @@ export default function ReaderView({
   }, []);
 
   const handleCreateFreeCard = () => {
+    setFocusMode(false);
     pushUndoSnapshot();
     const scrollEl = unifiedScrollRef.current;
     const cardId = `card-free-${Date.now()}`;
@@ -2855,16 +2882,41 @@ export default function ReaderView({
         run: () => void handleExportMarkdown(),
       },
       {
+        id: 'toggle-focus-mode',
+        label: focusMode ? '退出专注阅读模式（展开画布）' : '进入专注阅读模式（居中沉浸）',
+        keywords: 'focus zen 专注 沉浸 隐藏画布',
+        run: () => {
+          setFocusMode((v) => {
+            const next = !v;
+            showDesktopToast(next ? '已进入专注阅读模式' : '已展开批注画布');
+            return next;
+          });
+          setTimeout(bumpSync, 120);
+        },
+      },
+      {
         id: 'theme-light',
         label: '切换为浅色主题',
         keywords: 'theme light 白天 浅色',
         run: () => onSettingsChange({ theme: 'light' }),
       },
       {
+        id: 'theme-paper',
+        label: '切换为素纸主题 (Paper)',
+        keywords: 'theme paper 素纸 纸质 米白',
+        run: () => onSettingsChange({ theme: 'paper' }),
+      },
+      {
         id: 'theme-sepia',
         label: '切换为护眼纸质主题',
         keywords: 'theme sepia 护眼 暖色 纸质',
         run: () => onSettingsChange({ theme: 'sepia' }),
+      },
+      {
+        id: 'theme-ink',
+        label: '切换为松墨主题 (Ink)',
+        keywords: 'theme ink 松墨 墨色 深青',
+        run: () => onSettingsChange({ theme: 'ink' }),
       },
       {
         id: 'theme-dark',
@@ -2899,7 +2951,9 @@ export default function ReaderView({
     return list;
   }, [
     allCardsCollapsed,
+    bumpSync,
     docFormat,
+    focusMode,
     handleAutoLayoutCards,
     handleExportMarkdown,
     handleToggleCollapseAll,
@@ -2910,6 +2964,26 @@ export default function ReaderView({
     showDesktopToast,
     toc.length,
   ]);
+
+  // 跨书搜索跳转落位：等文档与批注加载完成后，精准定位到目标卡片或锚点
+  useEffect(() => {
+    if (!docReady || !initialJump) return;
+    const target = initialJump;
+    const timer = window.setTimeout(() => {
+      if (target.cardId) {
+        handleSearchSelect({
+          kind: 'card',
+          cardId: target.cardId,
+          anchorId: target.anchorId,
+        });
+        if (target.anchorId) handleFocusAnchor(target.anchorId);
+      } else if (target.anchorId) {
+        handleSearchSelect({ kind: 'anchor', anchorId: target.anchorId });
+      }
+      onInitialJumpConsumed?.();
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [docReady, initialJump, handleSearchSelect, handleFocusAnchor, onInitialJumpConsumed]);
 
   return (
     <div
@@ -3186,7 +3260,12 @@ export default function ReaderView({
             anchors={anchors}
             cards={cards}
             paragraphs={paragraphs}
-            onClose={() => setShowReviewDrawer(false)}
+            toc={toc}
+            initialTagFilter={drawerTagFilter}
+            onClose={() => {
+              setShowReviewDrawer(false);
+              setDrawerTagFilter(null);
+            }}
             onSelect={(action) => {
               handleSearchSelect(action);
             }}
@@ -3356,6 +3435,11 @@ export default function ReaderView({
                     onStartDragToBook={handleStartDragToBook}
                     onStartDragToCard={handleStartDragToCard}
                     onToggleCollapse={handleToggleCollapse}
+                    onTagClick={(tag) => {
+                      setShowToc(false);
+                      setDrawerTagFilter(tag);
+                      setShowReviewDrawer(true);
+                    }}
                     onLayoutChange={recomputeCardEdges}
                   />
                 );
@@ -3754,14 +3838,69 @@ export default function ReaderView({
         </Suspense>
       )}
 
-      {/* Floating Image Preview (transparent backdrop, direct annotate entry) */}
+      {/* Floating Image Preview (transparent backdrop, wheel zoom + drag pan + direct annotate) */}
       {previewImage && (
-        <div className="image-lightbox-backdrop" onClick={closePreviewImage}>
+        <div
+          className="image-lightbox-backdrop"
+          onClick={closePreviewImage}
+          onWheel={(e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.18 : -0.18;
+            setLightboxZoom((prev) => {
+              const next = Math.min(4, Math.max(0.5, +(prev + delta).toFixed(2)));
+              if (next <= 1) setLightboxPan({ x: 0, y: 0 });
+              return next;
+            });
+          }}
+        >
           <div
-            className="image-lightbox-frame"
+            className={`image-lightbox-frame ${lightboxZoom > 1 ? 'is-zoomed' : ''} ${lightboxDragging ? 'is-dragging' : ''}`}
             onClick={(e) => e.stopPropagation()}
+            onDoubleClick={() => {
+              if (lightboxZoom !== 1) {
+                setLightboxZoom(1);
+                setLightboxPan({ x: 0, y: 0 });
+              } else {
+                setLightboxZoom(2);
+              }
+            }}
+            onMouseDown={(e) => {
+              if (lightboxZoom <= 1) return;
+              if ((e.target as HTMLElement).closest('.image-lightbox-actions')) return;
+              e.preventDefault();
+              const startX = e.clientX;
+              const startY = e.clientY;
+              const origPan = { ...lightboxPan };
+              setLightboxDragging(true);
+              const onMove = (ev: MouseEvent) => {
+                setLightboxPan({
+                  x: origPan.x + (ev.clientX - startX),
+                  y: origPan.y + (ev.clientY - startY),
+                });
+              };
+              const onUp = () => {
+                setLightboxDragging(false);
+                window.removeEventListener('mousemove', onMove);
+                window.removeEventListener('mouseup', onUp);
+              };
+              window.addEventListener('mousemove', onMove);
+              window.addEventListener('mouseup', onUp);
+            }}
           >
             <div className="image-lightbox-actions">
+              {lightboxZoom !== 1 && (
+                <button
+                  type="button"
+                  className="image-lightbox-action-btn image-lightbox-zoom-pill"
+                  title="点击恢复 100% 原始尺寸（滚轮可缩放，双击切换）"
+                  onClick={() => {
+                    setLightboxZoom(1);
+                    setLightboxPan({ x: 0, y: 0 });
+                  }}
+                >
+                  {Math.round(lightboxZoom * 100)}%
+                </button>
+              )}
               {previewImage.cardId && previewImage.image && (
                 <button
                   type="button"
@@ -3788,21 +3927,18 @@ export default function ReaderView({
                 <X size={15} />
               </button>
             </div>
-            {previewImage.zoomable ? (
-              <div className="image-lightbox-stage">
-                <img
-                  src={previewImage.url}
-                  alt={previewImage.alt || '放大预览'}
-                  className="image-lightbox-img image-lightbox-img--zoomable"
-                />
-              </div>
-            ) : (
+            <div className="image-lightbox-stage">
               <img
                 src={previewImage.url}
                 alt={previewImage.alt || '放大预览'}
-                className="image-lightbox-img"
+                draggable={false}
+                className={`image-lightbox-img ${previewImage.zoomable ? 'image-lightbox-img--zoomable' : ''}`}
+                style={{
+                  transform: `translate3d(${lightboxPan.x}px, ${lightboxPan.y}px, 0) scale(${lightboxZoom})`,
+                  transition: lightboxDragging ? 'none' : 'transform 120ms ease-out',
+                }}
               />
-            )}
+            </div>
           </div>
         </div>
       )}

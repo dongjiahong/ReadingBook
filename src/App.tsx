@@ -61,6 +61,11 @@ export default function App() {
   const resolvedTheme = resolveReaderTheme(settings.theme, systemTheme);
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [pendingBookJump, setPendingBookJump] = useState<{
+    bookId: string;
+    cardId?: string;
+    anchorId?: string;
+  } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showSync, setShowSync] = useState(false);
   const [syncRuntime, setSyncRuntime] = useState<SyncRuntimeSnapshot>(() =>
@@ -233,12 +238,17 @@ export default function App() {
   }, []);
 
   const handleOpenBook = useCallback(
-    async (book: BookRecord) => {
+    async (book: BookRecord, jump?: { cardId?: string; anchorId?: string }) => {
       setError(null);
       await markBookOpenedNow(book).catch(() => {});
-    setActiveBookId(book.id);
+      setPendingBookJump(
+        jump && (jump.cardId || jump.anchorId)
+          ? { bookId: book.id, ...jump }
+          : null
+      );
+      setActiveBookId(book.id);
     },
-    [desktop]
+    []
   );
 
   const handleImport = useCallback(async () => {
@@ -325,14 +335,21 @@ export default function App() {
               book={activeBook}
               settings={settings}
               syncRuntime={syncRuntime}
+              initialJump={
+                pendingBookJump?.bookId === activeBook.id
+                  ? { cardId: pendingBookJump.cardId, anchorId: pendingBookJump.anchorId }
+                  : null
+              }
+              onInitialJumpConsumed={() => setPendingBookJump(null)}
               onBack={() => {
+                setPendingBookJump(null);
                 setActiveBookId(null);
                 flushPendingSyncNow();
                 void refreshBooks();
               }}
-              onSwitchBook={(bookId) => {
+              onSwitchBook={(bookId, jump) => {
                 const target = books.find((item) => item.id === bookId);
-                if (target) void handleOpenBook(target);
+                if (target) void handleOpenBook(target, jump);
               }}
               onOpenSettings={() => setShowSettings(true)}
               onOpenSync={() => setShowSync(true)}
@@ -344,14 +361,21 @@ export default function App() {
               book={activeBook}
               settings={settings}
               syncRuntime={syncRuntime}
+              initialJump={
+                pendingBookJump?.bookId === activeBook.id
+                  ? { cardId: pendingBookJump.cardId, anchorId: pendingBookJump.anchorId }
+                  : null
+              }
+              onInitialJumpConsumed={() => setPendingBookJump(null)}
               onBack={() => {
+                setPendingBookJump(null);
                 setActiveBookId(null);
                 flushPendingSyncNow();
                 void refreshBooks();
               }}
-              onSwitchBook={(bookId) => {
+              onSwitchBook={(bookId, jump) => {
                 const target = books.find((item) => item.id === bookId);
-                if (target) void handleOpenBook(target);
+                if (target) void handleOpenBook(target, jump);
               }}
               onOpenSettings={() => setShowSettings(true)}
               onOpenSync={() => setShowSync(true)}

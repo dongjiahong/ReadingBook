@@ -18,7 +18,7 @@ export type SearchResultAction =
   | { kind: 'card'; cardId: string; anchorId?: string }
   | { kind: 'anchor'; anchorId: string }
   | { kind: 'paragraph'; paragraphId: string }
-  | { kind: 'other-book'; bookId: string }
+  | { kind: 'other-book'; bookId: string; cardId?: string; anchorId?: string }
   | { kind: 'command'; run: () => void };
 
 interface SearchResultItem {
@@ -207,7 +207,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           badge: isCurrent ? '本书' : '切换书',
           action: isCurrent
             ? { kind: 'card', cardId: card.id, anchorId: card.anchorId }
-            : { kind: 'other-book', bookId: entry.bookId },
+            : {
+                kind: 'other-book',
+                bookId: entry.bookId,
+                cardId: card.id,
+                anchorId: card.anchorId,
+              },
         });
         if (items.length >= 60) return items;
       }

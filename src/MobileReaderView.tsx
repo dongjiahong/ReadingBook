@@ -115,8 +115,10 @@ interface MobileReaderViewProps {
   book: BookRecord;
   settings: ReaderSettings;
   syncRuntime?: SyncRuntimeSnapshot;
+  initialJump?: { cardId?: string; anchorId?: string } | null;
+  onInitialJumpConsumed?: () => void;
   onBack: () => void;
-  onSwitchBook?: (bookId: string) => void;
+  onSwitchBook?: (bookId: string, jump?: { cardId?: string; anchorId?: string }) => void;
   onOpenSettings: () => void;
   onOpenSync?: () => void;
   onProgress: (bookId: string, progress: number, locator: string) => void;
@@ -126,6 +128,8 @@ export default function MobileReaderView({
   book,
   settings,
   syncRuntime,
+  initialJump,
+  onInitialJumpConsumed,
   onBack,
   onSwitchBook,
   onOpenSettings,
@@ -1260,7 +1264,10 @@ export default function MobileReaderView({
         return;
       }
       if (action.kind === 'other-book') {
-        onSwitchBook?.(action.bookId);
+        onSwitchBook?.(action.bookId, {
+          cardId: action.cardId,
+          anchorId: action.anchorId,
+        });
         return;
       }
       if (action.kind === 'paragraph') {
@@ -1281,6 +1288,25 @@ export default function MobileReaderView({
     },
     [onSwitchBook, scrollToSelector]
   );
+
+  useEffect(() => {
+    if (!docReady || !initialJump) return;
+    const targetAnchorId =
+      initialJump.anchorId ??
+      (initialJump.cardId
+        ? anchors.find((a) => a.targetNodeId === initialJump.cardId)?.id
+        : undefined);
+    if (targetAnchorId) {
+      const timer = window.setTimeout(() => {
+        setActiveAnchorId(targetAnchorId);
+        scrollToSelector(`[data-anchor-id="${targetAnchorId}"]`);
+        setSheetAnchorId(targetAnchorId);
+        onInitialJumpConsumed?.();
+      }, 260);
+      return () => window.clearTimeout(timer);
+    }
+    onInitialJumpConsumed?.();
+  }, [docReady, initialJump, anchors, scrollToSelector, onInitialJumpConsumed]);
 
   const sheetAnchor = useMemo(
     () => (sheetAnchorId ? anchors.find((a) => a.id === sheetAnchorId) ?? null : null),
@@ -1705,6 +1731,7 @@ export default function MobileReaderView({
                 anchors={anchors}
                 cards={cards}
                 paragraphs={paragraphs}
+                toc={toc}
                 onClose={() => setShowReviewDrawer(false)}
                 onSelect={handleSearchSelect}
               />
