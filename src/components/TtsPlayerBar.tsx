@@ -81,6 +81,10 @@ function formatCountdown(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function formatSpeedLabel(val: number): string {
+  return `${Number.isInteger(val) ? val.toFixed(1) : parseFloat(val.toFixed(2))}x`;
+}
+
 export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   open,
   bookId,
@@ -120,7 +124,17 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     readInitialCollapsed(isMobileLayout)
   );
   const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isMobileLayout || typeof window === 'undefined') return;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [isMobileLayout]);
   const [previewLoadingVoiceId, setPreviewLoadingVoiceId] = useState<string | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -579,7 +593,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     setVoicePickerOpen(false);
   };
 
-  const formattedSpeed = `${speed.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x`;
+  const formattedSpeed = formatSpeedLabel(speed);
   const isExtracting = Boolean(extractingProgress && extractingProgress.done < extractingProgress.total);
   const isCollapsed = collapsed && sentences.length > 0 && !isExtracting;
 
@@ -589,17 +603,31 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       ? '朗读中'
       : '已暂停';
 
-  // 桌面端智能停靠：默认挪出左侧书页，停靠到右侧画布左下角；支持自由拖拽，双击复位
+  // 桌面端智能停靠：优先在右侧画布底部与右下角 Dock 并排；空间不足时自动上移至 Dock 正上方并右对齐，绝不挡正文也不压住 Dock
   const barPositionStyle: React.CSSProperties | undefined = (() => {
     if (isMobileLayout) return undefined;
     if (dragPos) {
-      return { left: `${dragPos.left}px`, top: `${dragPos.top}px`, bottom: 'auto' };
+      return {
+        left: `${dragPos.left}px`,
+        right: 'auto',
+        top: `${dragPos.top}px`,
+        bottom: 'auto',
+      };
     }
-    if (typeof anchorLeftPx === 'number' && typeof window !== 'undefined') {
+    if (typeof anchorLeftPx === 'number') {
       const estWidth = isCollapsed ? 420 : 440;
-      const maxLeft = Math.max(16, window.innerWidth - estWidth - 18);
-      const dockedLeft = Math.min(Math.max(16, anchorLeftPx), maxLeft);
-      return { left: `${dockedLeft}px` };
+      const dockReserve = 340;
+      const rightCanvasAvail = viewportWidth - anchorLeftPx - 18;
+      if (rightCanvasAvail >= estWidth + dockReserve) {
+        return { left: `${Math.max(16, anchorLeftPx)}px`, right: 'auto', bottom: '18px' };
+      }
+      const maxBarWidth = rightCanvasAvail >= 320 ? rightCanvasAvail : undefined;
+      return {
+        left: 'auto',
+        right: '18px',
+        bottom: '68px',
+        ...(maxBarWidth ? { maxWidth: `${Math.min(estWidth + 40, maxBarWidth)}px` } : {}),
+      };
     }
     return undefined;
   })();
@@ -729,7 +757,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                       }`}
                       onClick={() => handleSetSpeed(opt)}
                     >
-                      {opt.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x
+                      {formatSpeedLabel(opt)}
                     </button>
                   ))}
                 </div>
@@ -1042,7 +1070,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                             }`}
                             onClick={() => handleSetSpeed(opt)}
                           >
-                            {opt.toFixed(2).replace(/\.00$/, '.0').replace(/0$/, '')}x
+                            {formatSpeedLabel(opt)}
                           </button>
                         ))}
                       </div>
