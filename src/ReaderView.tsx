@@ -228,7 +228,11 @@ export default function ReaderView({
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
   const [pdfCropMode, setPdfCropMode] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [desktopToast, setDesktopToast] = useState<string | null>(null);
+  const [desktopToast, setDesktopToast] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
   const desktopToastTimerRef = useRef<number | null>(null);
   const ttsAutoFollowRef = useRef(true);
   const ttsScrollLockUntilRef = useRef(0);
@@ -236,14 +240,25 @@ export default function ReaderView({
   const showTtsRef = useRef(showTts);
   showTtsRef.current = showTts;
 
-  const showDesktopToast = useCallback((msg: string) => {
-    setDesktopToast(msg);
-    if (desktopToastTimerRef.current) window.clearTimeout(desktopToastTimerRef.current);
-    desktopToastTimerRef.current = window.setTimeout(() => {
-      desktopToastTimerRef.current = null;
-      setDesktopToast(null);
-    }, 1600);
-  }, []);
+  const showDesktopToast = useCallback(
+    (
+      msg: string,
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      setDesktopToast({
+        message: msg,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+      });
+      if (desktopToastTimerRef.current) window.clearTimeout(desktopToastTimerRef.current);
+      const duration = options?.durationMs ?? (options?.actionLabel ? 3600 : 1700);
+      desktopToastTimerRef.current = window.setTimeout(() => {
+        desktopToastTimerRef.current = null;
+        setDesktopToast(null);
+      }, duration);
+    },
+    []
+  );
 
   const flashElement = useCallback((el: HTMLElement | null) => {
     if (!el) return;
@@ -946,14 +961,22 @@ export default function ReaderView({
     setCards((prev) => prev.filter((c) => c.id !== cardId));
     setEdges((prev) => prev.filter((e) => e.source !== cardId && e.target !== cardId));
     setAnchors((prev) => prev.filter((a) => a.targetNodeId !== cardId));
-  }, [pushUndoSnapshot]);
+    showDesktopToast('已删除批注卡片', {
+      actionLabel: '撤销',
+      onAction: handleUndo,
+    });
+  }, [pushUndoSnapshot, showDesktopToast, handleUndo]);
 
   const handleDeleteAnchor = useCallback((anchorId: string) => {
     pushUndoSnapshot();
     setAnchors((prev) => prev.filter((a) => a.id !== anchorId));
     setActiveAnchorId((current) => (current === anchorId ? null : current));
     setAnchorActions(null);
-  }, [pushUndoSnapshot]);
+    showDesktopToast('已删除标注', {
+      actionLabel: '撤销',
+      onAction: handleUndo,
+    });
+  }, [pushUndoSnapshot, showDesktopToast, handleUndo]);
 
   const handleUpdateAnchor = useCallback(
     (anchorId: string, patch: Partial<Pick<BookAnchor, 'color' | 'style'>>) => {
@@ -2618,6 +2641,7 @@ export default function ReaderView({
   }, []);
 
   const handleCreateFreeCard = () => {
+    pushUndoSnapshot();
     const scrollEl = unifiedScrollRef.current;
     const cardId = `card-free-${Date.now()}`;
     const idealY = scrollEl ? scrollEl.scrollTop + 140 : 140;
@@ -2631,10 +2655,11 @@ export default function ReaderView({
         x,
         y,
         kind: 'thought',
-        body: DEFAULT_FREE_CARD_TEXT,
+        body: '',
       },
     ]);
     setSelectedCardId(cardId);
+    setAutoFocusCardId(cardId);
   };
 
   // Dragging blank canvas background pans both horizontally and vertically smoothly
@@ -3239,7 +3264,12 @@ export default function ReaderView({
                         style={{ cursor: 'pointer', pointerEvents: 'stroke' }}
                         onClick={(e) => {
                           e.stopPropagation();
+                          pushUndoSnapshot();
                           setEdges((prev) => prev.filter((ed) => ed.id !== edge.id));
+                          showDesktopToast('已删除连线', {
+                            actionLabel: '撤销',
+                            onAction: handleUndo,
+                          });
                         }}
                       >
                         <title>点击删除该连线</title>
@@ -3377,6 +3407,10 @@ export default function ReaderView({
             onClick={() => {
               pushUndoSnapshot();
               handleAutoLayoutCards();
+              showDesktopToast('已自动排列卡片', {
+                actionLabel: '撤销',
+                onAction: handleUndo,
+              });
             }}
           >
             <LayoutGrid size={15} />
@@ -3385,7 +3419,7 @@ export default function ReaderView({
           {cards.length > 0 && (
             <button
               type="button"
-              className="topbar__icon-btn"
+              className={`topbar__icon-btn ${allCardsCollapsed ? 'is-active' : ''}`}
               title={allCardsCollapsed ? '展开全部卡片' : '收起全部卡片'}
               onClick={handleToggleCollapseAll}
             >
@@ -3399,15 +3433,19 @@ export default function ReaderView({
 
           <button
             type="button"
-            className="topbar__icon-btn"
+            className={`topbar__icon-btn ${midLineMode === 'margin-align' ? 'is-active' : ''}`}
             title={
               midLineMode === 'interline'
                 ? '引线走线：行间避字（点击切换为页边对齐）'
                 : '引线走线：页边对齐（点击切换为行间避字）'
             }
-            onClick={() =>
-              setMidLineMode((m) => (m === 'interline' ? 'margin-align' : 'interline'))
-            }
+            onClick={() => {
+              const next = midLineMode === 'interline' ? 'margin-align' : 'interline';
+              setMidLineMode(next);
+              showDesktopToast(
+                next === 'interline' ? '引线已切为行间避字' : '引线已切为页边对齐'
+              );
+            }}
           >
             <GitCommitHorizontal size={15} />
           </button>
@@ -3429,6 +3467,7 @@ export default function ReaderView({
             title="回到书页边缘"
             onClick={() => {
               unifiedScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+              showDesktopToast('已回到书页边缘');
             }}
           >
             <RotateCcw size={15} />
@@ -3614,7 +3653,20 @@ export default function ReaderView({
 
       {desktopToast && (
         <div className="desktop-toast" role="status" aria-live="polite">
-          {desktopToast}
+          <span>{desktopToast.message}</span>
+          {desktopToast.actionLabel && desktopToast.onAction && (
+            <button
+              type="button"
+              className="desktop-toast__action"
+              onClick={() => {
+                const fn = desktopToast.onAction;
+                setDesktopToast(null);
+                fn?.();
+              }}
+            >
+              {desktopToast.actionLabel}
+            </button>
+          )}
         </div>
       )}
 

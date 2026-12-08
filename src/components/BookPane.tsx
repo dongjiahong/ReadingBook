@@ -15,6 +15,7 @@ interface SelectionDraft {
   endOffset: number;
   popupX: number;
   popupY: number;
+  popupBottomY: number;
   anchorScreenY: number;
   crossParagraphTruncated?: boolean;
 }
@@ -166,6 +167,7 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
 
     const rects = effectiveRange.getClientRects();
     const firstRect = rects[0] ?? effectiveRange.getBoundingClientRect();
+    const lastRect = rects[rects.length - 1] ?? firstRect;
 
     setSelectionDraft({
       paragraphId,
@@ -173,7 +175,8 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
       startOffset,
       endOffset,
       popupX: firstRect.left + firstRect.width / 2,
-      popupY: Math.max(56, firstRect.top - 10),
+      popupY: firstRect.top - 10,
+      popupBottomY: lastRect.bottom,
       // 与自动排列算法统一：以选区首行顶部为基准，避免多行高亮时新卡落到下沿
       anchorScreenY: firstRect.top,
       crossParagraphTruncated,
@@ -483,6 +486,7 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
           <SelectionPopover
             x={selectionDraft.popupX}
             y={selectionDraft.popupY}
+            anchorBottomY={selectionDraft.popupBottomY}
             quote={selectionDraft.quote}
             selectedCardId={selectedCardId}
             onAnnotate={handleAnnotateFromPopover}

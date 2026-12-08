@@ -58,6 +58,7 @@ function persistSelectionPrefs(style: AnnotationStyle, color: AnchorColor) {
 interface SelectionPopoverProps {
   x: number;
   y: number;
+  anchorBottomY?: number;
   quote: string;
   selectedCardId: string | null;
   onAnnotate: (options: {
@@ -72,6 +73,7 @@ interface SelectionPopoverProps {
 export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
   x,
   y,
+  anchorBottomY,
   quote,
   selectedCardId,
   onAnnotate,
@@ -96,7 +98,7 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
     setCopied(true);
     window.setTimeout(() => {
       onDismiss();
-    }, 320);
+    }, 520);
   };
 
   // 划词后支持单键快捷操作：1-4 对应四色标注，H 高亮，U 划线，Enter 建空白批注卡，C 复制，Esc 关闭。
@@ -142,17 +144,20 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStyle, activeColor, quote, onAnnotate, onDismiss]);
 
-  // 防止浮条在窗口左右边缘被裁切
+  // 防止浮条在窗口左右边缘被裁切；靠近顶栏时智能翻转到选区下方，绝不遮挡所选文字。
   const halfWidth = selectedCardId ? 210 : 165;
   const clampedX = Math.min(
     Math.max(x, halfWidth + 10),
     window.innerWidth - halfWidth - 10
   );
-  const clampedY = Math.max(58, y);
+  const placeBelow = y < 104 && typeof anchorBottomY === 'number';
+  const clampedY = placeBelow
+    ? Math.min(window.innerHeight - 54, anchorBottomY + 10)
+    : Math.max(58, y);
 
   return (
     <div
-      className="selection-popover"
+      className={`selection-popover ${placeBelow ? 'selection-popover--below' : ''}`}
       style={{
         left: `${clampedX}px`,
         top: `${clampedY}px`,

@@ -673,13 +673,54 @@ body,
   display: flex;
   align-items: center;
   gap: 2px;
-  background: #18181b;
+  background: rgba(24, 24, 27, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   padding: 4px 6px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
   z-index: 50;
+}
+
+.selection-popover::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  background: rgba(24, 24, 27, 0.94);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.selection-popover--below {
+  transform: translate(-50%, 0);
+  animation: selection-popover-below-in 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.selection-popover--below::after {
+  bottom: auto;
+  top: -5px;
+  border-right: none;
+  border-bottom: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+@keyframes selection-popover-below-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .selection-popover__style-group {
@@ -2807,13 +2848,27 @@ body,
 
 .anno-md-tag {
   display: inline-block;
+  border: none;
+  font-family: inherit;
   font-size: 11px;
-  padding: 0 5px;
+  line-height: 1.45;
+  padding: 0 6px;
   margin: 0 1px;
   border-radius: 999px;
   background: rgba(59, 130, 246, 0.12);
   color: #2563eb;
   font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.anno-md-tag:hover {
+  background: rgba(59, 130, 246, 0.22);
+}
+
+.theme-dark .anno-md-tag {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
 }
 
 /* ---------- PDF Crop-to-Card Mode ---------- */
@@ -3064,21 +3119,79 @@ body,
   color: #dc2626;
 }
 
-/* ---------- Card 3px Semantic Left Accent Bar ---------- */
+/* ---------- Card 4-Color Semantic Surface & Left Accent Bar ---------- */
 .anno-card--accent-amber {
+  background: #fdfaf0;
+  border-color: #eadcb6;
   border-left: 3px solid #eab308;
+}
+.anno-card--accent-amber.anno-card--active {
+  border-color: #d49b1a;
+  box-shadow: 0 4px 16px rgba(212, 155, 26, 0.18);
 }
 
 .anno-card--accent-green {
+  background: #f4fbf6;
+  border-color: #cbead4;
   border-left: 3px solid #16a34a;
+}
+.anno-card--accent-green.anno-card--active {
+  border-color: #16a34a;
+  box-shadow: 0 4px 16px rgba(22, 163, 74, 0.16);
 }
 
 .anno-card--accent-rose {
+  background: #fff5f7;
+  border-color: #f7cad4;
   border-left: 3px solid #e11d48;
+}
+.anno-card--accent-rose.anno-card--active {
+  border-color: #e11d48;
+  box-shadow: 0 4px 16px rgba(225, 29, 72, 0.16);
 }
 
 .anno-card--accent-blue {
+  background: #f5f9ff;
+  border-color: #cde0ff;
   border-left: 3px solid #2563eb;
+}
+.anno-card--accent-blue.anno-card--active {
+  border-color: #2563eb;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.16);
+}
+
+.theme-sepia .anno-card--accent-amber {
+  background: #faf1d9;
+  border-color: #dfd0a8;
+}
+.theme-sepia .anno-card--accent-green {
+  background: #eff5e8;
+  border-color: #c7d9b8;
+}
+.theme-sepia .anno-card--accent-rose {
+  background: #f9ece8;
+  border-color: #e3c3be;
+}
+.theme-sepia .anno-card--accent-blue {
+  background: #eef2f5;
+  border-color: #c4d1de;
+}
+
+.theme-dark .anno-card--accent-amber {
+  background: #2b2519;
+  border-color: #4d4124;
+}
+.theme-dark .anno-card--accent-green {
+  background: #1a2921;
+  border-color: #2d4c3b;
+}
+.theme-dark .anno-card--accent-rose {
+  background: #2e1d23;
+  border-color: #542d3b;
+}
+.theme-dark .anno-card--accent-blue {
+  background: #1b2432;
+  border-color: #2d415f;
 }
 
 /* ---------- Frosted-Glass Bottom-Right Canvas Floating Dock ---------- */
@@ -3755,19 +3868,53 @@ body,
 .desktop-toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  top: 56px;
   transform: translateX(-50%);
   z-index: 280;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(24, 24, 27, 0.9);
+  background: rgba(24, 24, 27, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  pointer-events: none;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
-  animation: popover-in 0.14s ease-out;
+  pointer-events: auto;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  animation: desktop-toast-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes desktop-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.desktop-toast__action {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: rgba(59, 130, 246, 0.28);
+  color: #93c5fd;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.desktop-toast__action:hover {
+  background: #2563eb;
+  color: #ffffff;
 }
 
 /* Refined Thin Scrollbars */

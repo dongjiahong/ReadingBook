@@ -33,6 +33,7 @@ interface PdfSelectionDraft {
   rects: NormalizedPdfRect[];
   popupX: number;
   popupY: number;
+  popupBottomY: number;
   anchorScreenY: number;
 }
 
@@ -326,13 +327,15 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
     }));
 
     const first = clientRects[0];
+    const last = clientRects[clientRects.length - 1] ?? first;
 
     setSelectionDraft({
       pageNumber,
       quote,
       rects,
       popupX: first.left + first.width / 2,
-      popupY: Math.max(56, first.top - 10),
+      popupY: first.top - 10,
+      popupBottomY: last.bottom,
       // 与自动排列统一：以选区首行顶部为基准
       anchorScreenY: first.top,
     });
@@ -397,7 +400,8 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
         quote: `PDF 第 ${pageNumber} 页选区批注`,
         rects: [normRect],
         popupX: left + width / 2,
-        popupY: Math.max(56, top - 10),
+        popupY: top - 10,
+        popupBottomY: top + height,
         anchorScreenY: top,
       });
       onExitCropMode?.();
@@ -692,6 +696,7 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
           <SelectionPopover
             x={selectionDraft.popupX}
             y={selectionDraft.popupY}
+            anchorBottomY={selectionDraft.popupBottomY}
             quote={selectionDraft.quote}
             selectedCardId={selectedCardId}
             onAnnotate={(options) => {

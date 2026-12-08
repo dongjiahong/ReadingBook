@@ -51,6 +51,7 @@ interface AnnotationCardProps {
   onStartDragToBook: (cardId: string, clientX: number, clientY: number) => void;
   onStartDragToCard: (cardId: string, clientX: number, clientY: number) => void;
   onToggleCollapse: (cardId: string) => void;
+  onTagClick?: (tag: string) => void;
   /** 收起后会随之隐藏的后代卡片数量。 */
   hiddenCount: number;
   onLayoutChange: () => void;
@@ -59,7 +60,11 @@ interface AnnotationCardProps {
 const DEFAULT_CARD_WIDTH = 248;
 const WIDE_CARD_WIDTH = 380;
 
-function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[] {
+function renderInlineMarkdown(
+  line: string,
+  keyPrefix: string,
+  onTagClick?: (tag: string) => void
+): React.ReactNode[] {
   const tokens: React.ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|`[^`]+`|#[\w\u4e00-\u9fa5/-]+)/g;
   let lastIdx = 0;
@@ -83,9 +88,18 @@ function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[
       );
     } else if (token.startsWith('#')) {
       tokens.push(
-        <span key={`${keyPrefix}-t-${idx}`} className="anno-md-tag">
+        <button
+          key={`${keyPrefix}-t-${idx}`}
+          type="button"
+          className="anno-md-tag"
+          title={`按 ${token} 筛选批注`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTagClick?.(token);
+          }}
+        >
           {token}
-        </span>
+        </button>
       );
     }
     lastIdx = match.index + token.length;
@@ -97,7 +111,10 @@ function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[
   return tokens;
 }
 
-function renderCardMarkdown(text: string): React.ReactNode {
+export function renderCardMarkdown(
+  text: string,
+  onTagClick?: (tag: string) => void
+): React.ReactNode {
   const lines = text.split('\n');
   return lines.map((line, i) => {
     const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
@@ -105,7 +122,7 @@ function renderCardMarkdown(text: string): React.ReactNode {
       return (
         <div key={i} className="anno-md-li">
           <span className="anno-md-bullet">•</span>
-          <span>{renderInlineMarkdown(bulletMatch[1], `l${i}`)}</span>
+          <span>{renderInlineMarkdown(bulletMatch[1], `l${i}`, onTagClick)}</span>
         </div>
       );
     }
@@ -114,7 +131,7 @@ function renderCardMarkdown(text: string): React.ReactNode {
     }
     return (
       <div key={i} className="anno-md-line">
-        {renderInlineMarkdown(line, `l${i}`)}
+        {renderInlineMarkdown(line, `l${i}`, onTagClick)}
       </div>
     );
   });
@@ -143,6 +160,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
   onStartDragToBook,
   onStartDragToCard,
   onToggleCollapse,
+  onTagClick,
   hiddenCount,
   onLayoutChange,
 }) {
@@ -321,16 +339,38 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
 
     const startX = e.clientX;
     const startWidth = cardWidth;
+    let finalWidth = startWidth;
+    let rafId: number | null = null;
+    const cardEl = cardElRef.current;
+
+    const applyWidth = () => {
+      rafId = null;
+      if (cardEl) {
+        cardEl.style.width = `${finalWidth}px`;
+      }
+      onLayoutChange();
+    };
 
     const onMove = (moveEvt: MouseEvent) => {
       const dx = (moveEvt.clientX - startX) / (cardScale || 1);
-      const nextWidth = Math.round(Math.min(520, Math.max(220, startWidth + dx)));
-      onResizeCard(id, nextWidth);
+      finalWidth = Math.round(Math.min(520, Math.max(220, startWidth + dx)));
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyWidth);
+      }
     };
 
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (finalWidth !== startWidth) {
+        onResizeCard(id, finalWidth);
+      } else if (cardEl) {
+        cardEl.style.width = `${startWidth}px`;
+      }
     };
 
     window.addEventListener('mousemove', onMove);
@@ -619,7 +659,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                   requestAnimationFrame(() => textareaRef.current?.focus());
                 }}
               >
-                {renderCardMarkdown(draftBody)}
+                {renderCardMarkdown(draftBody, onTagClick)}
               </div>
             )
           ) : null}

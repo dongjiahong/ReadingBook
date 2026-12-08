@@ -193,7 +193,12 @@ export default function MobileReaderView({
   const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
   const [pdfTtsParagraphs, setPdfTtsParagraphs] = useState<BookParagraph[]>([]);
   const [pdfTtsExtracting, setPdfTtsExtracting] = useState<{ done: number; total: number } | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const pendingDeleteImagesRef = useRef<CardImage[]>([]);
   const ttsAutoFollowRef = useRef(true);
   const ttsScrollLockUntilRef = useRef(0);
   const ttsRetryTimersRef = useRef<number[]>([]);
@@ -239,14 +244,25 @@ export default function MobileReaderView({
   }, [showToc, showReviewDrawer, showGallery, showSearch, cropMode, sheetAnchorId]);
   const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToastMessage(null);
-    }, 1800);
-  }, []);
+  const showToast = useCallback(
+    (
+      msg: string,
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      setToastMessage({
+        message: msg,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+      });
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      const duration = options?.durationMs ?? (options?.actionLabel ? 3600 : 1800);
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setToastMessage(null);
+      }, duration);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -988,11 +1004,22 @@ export default function MobileReaderView({
     []
   );
 
-  const handleDeleteAnchor = useCallback((anchorId: string) => {
-    setAnchors((prev) => prev.filter((a) => a.id !== anchorId));
-    setActiveAnchorId((cur) => (cur === anchorId ? null : cur));
-    setSheetAnchorId((cur) => (cur === anchorId ? null : cur));
-  }, []);
+  const handleDeleteAnchor = useCallback(
+    (anchorId: string) => {
+      const prevAnchors = latestRef.current.anchors;
+      setAnchors((prev) => prev.filter((a) => a.id !== anchorId));
+      setActiveAnchorId((cur) => (cur === anchorId ? null : cur));
+      setSheetAnchorId((cur) => (cur === anchorId ? null : cur));
+      showToast('已删除标注', {
+        actionLabel: '撤销',
+        onAction: () => {
+          setAnchors(prevAnchors);
+          showToast('已恢复标注');
+        },
+      });
+    },
+    [showToast]
+  );
 
   const handleChangeBody = useCallback((cardId: string, body: string) => {
     setCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, body } : c)));
@@ -1075,15 +1102,32 @@ export default function MobileReaderView({
     [annotatingImage, closeAnnotator, showToast]
   );
 
-  const handleDeleteCard = useCallback((cardId: string) => {
-    const target = cardsRef.current.find((c) => c.id === cardId);
-    if (target) {
-      for (const img of target.images ?? []) void deleteStoredImage(img);
-    }
-    setCards((prev) => prev.filter((c) => c.id !== cardId));
-    setEdges((prev) => prev.filter((e) => e.source !== cardId && e.target !== cardId));
-    setAnchors((prev) => prev.filter((a) => a.targetNodeId !== cardId));
-  }, []);
+  const handleDeleteCard = useCallback(
+    (cardId: string) => {
+      const snap = {
+        anchors: latestRef.current.anchors,
+        cards: latestRef.current.cards,
+        edges: latestRef.current.edges,
+      };
+      const target = cardsRef.current.find((c) => c.id === cardId);
+      if (target?.images?.length) {
+        pendingDeleteImagesRef.current.push(...target.images);
+      }
+      setCards((prev) => prev.filter((c) => c.id !== cardId));
+      setEdges((prev) => prev.filter((e) => e.source !== cardId && e.target !== cardId));
+      setAnchors((prev) => prev.filter((a) => a.targetNodeId !== cardId));
+      showToast('已删除批注卡片', {
+        actionLabel: '撤销',
+        onAction: () => {
+          setAnchors(snap.anchors);
+          setCards(snap.cards);
+          setEdges(snap.edges);
+          showToast('已恢复批注卡片');
+        },
+      });
+    },
+    [showToast]
+  );
 
   const handlePreviewCardImage = useCallback(
     async (cardId: string, image: CardImage) => {
@@ -1681,7 +1725,20 @@ export default function MobileReaderView({
 
       {toastMessage && (
         <div className="mobile-toast" role="status" aria-live="polite">
-          {toastMessage}
+          <span>{toastMessage.message}</span>
+          {toastMessage.actionLabel && toastMessage.onAction && (
+            <button
+              type="button"
+              className="mobile-toast__action"
+              onClick={() => {
+                const fn = toastMessage.onAction;
+                setToastMessage(null);
+                fn?.();
+              }}
+            >
+              {toastMessage.actionLabel}
+            </button>
+          )}
         </div>
       )}
 
