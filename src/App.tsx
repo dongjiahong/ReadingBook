@@ -17,6 +17,7 @@ import {
   importBookFromPath,
   isDesktop,
   markBookOpenedNow,
+  revealBookInFolder,
 } from './services/library';
 import {
   flushPendingSyncNow,
@@ -29,7 +30,11 @@ import type { BookRecord, ReaderSettings } from './types';
 import { useBackHandler } from './utils/backStack';
 import { invalidateEpubParseCache } from './utils/epubParseCache';
 import { cleanupOrphanImages, deleteStoredImage } from './utils/imageStore';
-import { isMacDesktopRuntime, useIsMobileLayout } from './utils/platform';
+import {
+  isMacDesktopRuntime,
+  isMobileUserAgent,
+  useIsMobileLayout,
+} from './utils/platform';
 import { isDarkReaderTheme, resolveReaderTheme, useSystemTheme } from './utils/theme';
 
 const ReaderView = lazy(() => import('./ReaderView'));
@@ -278,6 +283,14 @@ export default function App() {
     [refreshBooks, showShelfToast]
   );
 
+  const handleRevealBookInFolder = useCallback(async (book: BookRecord) => {
+    try {
+      await revealBookInFolder(book);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '在文件夹中打开失败');
+    }
+  }, []);
+
   const handleDeleteBook = useCallback((book: BookRecord) => {
     setPendingDelete(book);
   }, []);
@@ -397,6 +410,9 @@ export default function App() {
           onOpen={handleOpenBook}
           onDelete={handleDeleteBook}
           onUpdateBookMeta={handleUpdateBookMeta}
+          onRevealInFolder={
+            desktop && !isMobileUserAgent() ? handleRevealBookInFolder : undefined
+          }
           onOpenSettings={() => setShowSettings(true)}
           onOpenSync={() => setShowSync(true)}
         />

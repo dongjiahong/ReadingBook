@@ -8,6 +8,7 @@ import {
   remove,
   writeFile,
 } from '@tauri-apps/plugin-fs';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { BookRecord } from '../types';
 import { parseEpubFile, readEpubEntry } from '../utils/epubLoader';
@@ -245,6 +246,11 @@ export async function getCoverUrl(book: BookRecord): Promise<string | null> {
 export async function markBookOpenedNow(book: BookRecord): Promise<void> {
   book.lastOpenedAt = Date.now();
   await markBookOpened(book.id, book.lastOpenedAt);
+}
+
+export async function revealBookInFolder(book: BookRecord): Promise<void> {
+  const absolute = await join(await appDataDir(), book.filePath);
+  await revealItemInDir(absolute);
 }
 
 export async function deleteBookFromDisk(book: BookRecord): Promise<void> {

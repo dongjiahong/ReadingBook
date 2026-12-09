@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  FolderOpen,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -51,6 +52,7 @@ interface ShelfViewProps {
   onOpen: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
   onUpdateBookMeta?: (bookId: string, patch: { title: string; author: string }) => Promise<void>;
+  onRevealInFolder?: (book: BookRecord) => void;
   onOpenSettings: () => void;
   onOpenSync: () => void;
 }
@@ -73,6 +75,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   onOpen,
   onDelete,
   onUpdateBookMeta,
+  onRevealInFolder,
   onOpenSettings,
   onOpenSync,
 }) => {
@@ -278,6 +281,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
               stats={statsByBook[book.id]}
               onOpen={() => onOpen(book)}
               onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+              onRevealInFolder={onRevealInFolder}
               onDelete={onDelete}
             />
           ))}
@@ -485,6 +489,7 @@ interface BookCardProps {
   stats?: BookStats;
   onOpen: () => void;
   onEditMeta?: () => void;
+  onRevealInFolder?: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
 }
 
@@ -493,6 +498,7 @@ const BookCard: React.FC<BookCardProps> = ({
   stats,
   onOpen,
   onEditMeta,
+  onRevealInFolder,
   onDelete,
 }) => {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -580,6 +586,19 @@ const BookCard: React.FC<BookCardProps> = ({
                 >
                   <Pencil size={12} />
                   <span>编辑信息</span>
+                </button>
+              )}
+              {onRevealInFolder && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRevealInFolder(book);
+                  }}
+                >
+                  <FolderOpen size={12} />
+                  <span>在文件夹中打开</span>
                 </button>
               )}
               <button
