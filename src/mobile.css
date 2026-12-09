@@ -220,7 +220,8 @@
 .mobile-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  transition: bottom 0.22s ease;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -861,12 +862,12 @@
   left: 10px;
   right: 10px;
   width: auto;
-  bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   transition: bottom 0.22s ease;
 }
 
 .is-mobile .mobile-reader.is-chrome-hidden .tts-bar {
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
 }
 
 .tts-bar--collapsed {
@@ -883,11 +884,11 @@
   transform: none;
   width: auto;
   max-width: none;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 .is-mobile .mobile-reader.is-chrome-hidden .tts-bar.tts-bar--collapsed {
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 3-bar Audio Waveform Indicator */
@@ -2583,7 +2584,7 @@
 }
 
 .sync-progress-toast.is-mobile {
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 .sync-progress-toast__jump {
@@ -2954,7 +2955,7 @@
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   z-index: 155;
   display: flex;
   align-items: center;
