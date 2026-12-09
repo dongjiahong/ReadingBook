@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Check,
@@ -127,15 +127,23 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const [barMode, setBarMode] = useState<TtsBarMode>(() =>
     readInitialBarMode(isMobileLayout)
   );
-  const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280
+  const [dragPos, setDragPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1280, height: 800 }
   );
+  const viewportWidth = viewportSize.width;
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isMobileLayout || typeof window === 'undefined') return;
-    const onResize = () => setViewportWidth(window.innerWidth);
+    const onResize = () =>
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [isMobileLayout]);
@@ -228,7 +236,14 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
           54,
           Math.min(window.innerHeight - height - 12, origTop + dy)
         );
-        setDragPos({ left: Math.round(clampedLeft), top: Math.round(clampedTop) });
+        // 拖在下半屏时按 bottom 锚定，展开时自然向上生长；上半屏按 top 锚定，向下生长
+        const centerY = clampedTop + height / 2;
+        if (centerY > window.innerHeight / 2) {
+          const bottomDist = Math.max(12, window.innerHeight - (clampedTop + height));
+          setDragPos({ left: Math.round(clampedLeft), bottom: Math.round(bottomDist) });
+        } else {
+          setDragPos({ left: Math.round(clampedLeft), top: Math.round(clampedTop) });
+        }
       };
 
       const onUp = () => {
@@ -584,6 +599,59 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
     return () => window.removeEventListener('mousedown', onMouseDown);
   }, [speedPickerOpen, sleepPickerOpen]);
 
+  // 切换展开/收起态或窗口尺寸变化后，同步校正自定义拖拽位置，保证四边绝不越出视口
+  useLayoutEffect(() => {
+    const isExtractingNow = Boolean(
+      extractingProgress && extractingProgress.done < extractingProgress.total
+    );
+    const isEdgeNow = sentences.length > 0 && !isExtractingNow && barMode === 'edge';
+    if (!open || isMobileLayout || isEdgeNow || !dragPos) return;
+    const barEl = barRef.current;
+    if (!barEl) return;
+    const rect = barEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const padX = 12;
+    const padTop = 54;
+    const padBottom = 12;
+
+    let nextLeft = dragPos.left;
+    if (rect.right > vw - padX) {
+      nextLeft = Math.max(padX, Math.round(vw - rect.width - padX));
+    } else if (rect.left < padX) {
+      nextLeft = padX;
+    }
+
+    let nextTop = dragPos.top;
+    let nextBottom = dragPos.bottom;
+
+    if (typeof nextBottom === 'number') {
+      if (rect.top < padTop) {
+        nextBottom = Math.max(padBottom, Math.round(vh - padTop - rect.height));
+      } else if (rect.bottom > vh - padBottom) {
+        nextBottom = padBottom;
+      }
+    } else if (typeof nextTop === 'number') {
+      if (rect.bottom > vh - padBottom) {
+        nextTop = Math.max(padTop, Math.round(vh - rect.height - padBottom));
+      } else if (rect.top < padTop) {
+        nextTop = padTop;
+      }
+    }
+
+    if (
+      nextLeft !== dragPos.left ||
+      nextTop !== dragPos.top ||
+      nextBottom !== dragPos.bottom
+    ) {
+      setDragPos(
+        typeof nextBottom === 'number'
+          ? { left: nextLeft, bottom: nextBottom }
+          : { left: nextLeft, top: nextTop }
+      );
+    }
+  }, [open, isMobileLayout, barMode, sentences.length, extractingProgress, dragPos, viewportSize]);
+
   if (!open) return null;
 
   const displayIndex = scrubIndex ?? playState.index;
@@ -624,10 +692,18 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const barPositionStyle: React.CSSProperties | undefined = (() => {
     if (isMobileLayout || isEdge) return undefined;
     if (dragPos) {
+      if (typeof dragPos.bottom === 'number') {
+        return {
+          left: `${dragPos.left}px`,
+          right: 'auto',
+          top: 'auto',
+          bottom: `${dragPos.bottom}px`,
+        };
+      }
       return {
         left: `${dragPos.left}px`,
         right: 'auto',
-        top: `${dragPos.top}px`,
+        top: `${dragPos.top ?? 54}px`,
         bottom: 'auto',
       };
     }
