@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -94,13 +95,16 @@ export const MobileSelectionDock: React.FC<MobileSelectionDockProps> = ({
     }, 360);
   };
 
-  return (
+  const dock = (
     <div
       className="mobile-selection-dock"
       role="toolbar"
       aria-label="划词标注工具栏"
       onMouseDown={(e) => {
         e.preventDefault();
+        e.stopPropagation();
+      }}
+      onMouseUp={(e) => {
         e.stopPropagation();
       }}
       onTouchStart={(e) => {
@@ -247,4 +251,10 @@ export const MobileSelectionDock: React.FC<MobileSelectionDockProps> = ({
       </div>
     </div>
   );
+
+  const portalTarget =
+    typeof document !== 'undefined'
+      ? (document.querySelector('.app-root') ?? document.body)
+      : null;
+  return portalTarget ? createPortal(dock, portalTarget) : dock;
 };

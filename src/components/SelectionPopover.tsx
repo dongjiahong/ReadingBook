@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -155,7 +156,7 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
     ? Math.min(window.innerHeight - 54, anchorBottomY + 10)
     : Math.max(58, y);
 
-  return (
+  const popover = (
     <div
       className={`selection-popover ${placeBelow ? 'selection-popover--below' : ''}`}
       style={{
@@ -163,6 +164,7 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
         top: `${clampedY}px`,
       }}
       onMouseDown={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
     >
       {/* 样式切换：高亮 / 划线 */}
       <div className="selection-popover__style-group">
@@ -269,4 +271,10 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
       </button>
     </div>
   );
+
+  const portalTarget =
+    typeof document !== 'undefined'
+      ? (document.querySelector('.app-root') ?? document.body)
+      : null;
+  return portalTarget ? createPortal(popover, portalTarget) : popover;
 };
