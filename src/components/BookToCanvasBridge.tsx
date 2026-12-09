@@ -123,6 +123,53 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
         });
       }
 
+      type CachedAnchorDom = {
+        handleEl: HTMLElement | null;
+        groupEls: HTMLElement[];
+        primaryEl: HTMLElement | null;
+        /** 缓存同行的行末偏移（相对于 bookRect.left），避免滚动时重复扫描整页 PDF 文字层 */
+        lineEdgeCache?: {
+          bookWidth: number;
+          isMidLine: boolean;
+          lineEndOffsetFromBookLeft: number;
+        };
+      };
+      const anchorDomCache = new Map<string, CachedAnchorDom>();
+
+      const resolveAnchorDom = (
+        anchor: BookAnchor,
+        outerEl: HTMLElement,
+        bookEl: HTMLElement
+      ): CachedAnchorDom => {
+        let cached = anchorDomCache.get(anchor.id);
+        const handleValid = cached?.handleEl ? cached.handleEl.isConnected : false;
+        const primaryValid = cached?.primaryEl ? cached.primaryEl.isConnected : false;
+        if (cached && handleValid && primaryValid) {
+          return cached;
+        }
+        const handleEl = anchor.targetNodeId
+          ? outerEl.querySelector<HTMLElement>(
+              `[data-card-handle-id="${anchor.targetNodeId}"]`
+            )
+          : null;
+        const groupList = bookEl.querySelectorAll<HTMLElement>(
+          `[data-anchor-group="${anchor.id}"]`
+        );
+        const groupEls = groupList.length > 0 ? Array.from(groupList) : [];
+        const primaryEl =
+          groupEls[0] ??
+          bookEl.querySelector<HTMLElement>(`[data-anchor-id="${anchor.id}"]`) ??
+          (anchor.style === 'pin'
+            ? bookEl.querySelector<HTMLElement>(
+                `[data-paragraph-id="${anchor.paragraphId}"]`
+              )
+            : null);
+
+        cached = { handleEl, groupEls, primaryEl };
+        anchorDomCache.set(anchor.id, cached);
+        return cached;
+      };
+
       type BridgeWriteOp =
         | { kind: 'hide'; group: SVGGElement }
         | {
@@ -167,39 +214,42 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
             continue;
           }
 
-          const handleEl = outerEl.querySelector<HTMLElement>(
-            `[data-card-handle-id="${anchor.targetNodeId}"]`
-          );
-          if (!handleEl) {
+          const dom = resolveAnchorDom(anchor, outerEl, bookEl);
+          if (!dom.handleEl || !dom.primaryEl) {
             writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
-          const groupEls = bookEl.querySelectorAll<HTMLElement>(
-            `[data-anchor-group="${anchor.id}"]`
-          );
-          const primaryEl =
-            groupEls[0] ??
-            bookEl.querySelector<HTMLElement>(`[data-anchor-id="${anchor.id}"]`) ??
-            (anchor.style === 'pin'
-              ? bookEl.querySelector<HTMLElement>(
-                  `[data-paragraph-id="${anchor.paragraphId}"]`
-                )
-              : null);
+          const handleRect = dom.handleEl.getBoundingClientRect();
+          const x2 = handleRect.left + handleRect.width / 2 - outerRect.left;
+          const y2 = handleRect.top + handleRect.height / 2 - outerRect.top;
 
-          if (!primaryEl) {
+          if (x2 < minCardX) {
+            writeOps.push({ kind: 'hide', group: nodes.group });
+            continue;
+          }
+
+          // 快速视口剔除：如果卡片和主锚点都在视口外很远，跳过多行 rect 与行尾检测
+          const primaryQuickRect = dom.primaryEl.getBoundingClientRect();
+          if (
+            (primaryQuickRect.bottom < outerRect.top - 160 &&
+              handleRect.bottom < outerRect.top - 160) ||
+            (primaryQuickRect.top > outerRect.bottom + 160 &&
+              handleRect.top > outerRect.bottom + 160)
+          ) {
             writeOps.push({ kind: 'hide', group: nodes.group });
             continue;
           }
 
           const lineRects: DOMRect[] = [];
-          if (groupEls.length > 0) {
-            for (let i = 0; i < groupEls.length; i++) {
-              const r = groupEls[i].getBoundingClientRect();
+          if (dom.groupEls.length > 0) {
+            for (let i = 0; i < dom.groupEls.length; i++) {
+              const r =
+                i === 0 ? primaryQuickRect : dom.groupEls[i].getBoundingClientRect();
               if (r.width > 0 && r.height > 0) lineRects.push(r);
             }
           } else {
-            const rects = primaryEl.getClientRects();
+            const rects = dom.primaryEl.getClientRects();
             for (let i = 0; i < rects.length; i++) {
               if (rects[i].width > 0 && rects[i].height > 0) {
                 lineRects.push(rects[i]);
@@ -213,14 +263,6 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
           }
 
           const chosenRect = pickBestAnchorLineRect(lineRects);
-          const handleRect = handleEl.getBoundingClientRect();
-          const x2 = handleRect.left + handleRect.width / 2 - outerRect.left;
-          const y2 = handleRect.top + handleRect.height / 2 - outerRect.top;
-
-          if (x2 < minCardX) {
-            writeOps.push({ kind: 'hide', group: nodes.group });
-            continue;
-          }
 
           if (
             (chosenRect.bottom < outerRect.top - 100 &&
@@ -232,11 +274,29 @@ export const BookToCanvasBridge: React.FC<BookToCanvasBridgeProps> = React.memo(
             continue;
           }
 
-          const { isMidLine, lineEndX } = detectSameLineRightEdge(
-            primaryEl,
-            chosenRect,
-            bookRect
-          );
+          const roundedBookWidth = Math.round(bookRect.width);
+          let isMidLine: boolean;
+          let lineEndX: number;
+          if (
+            dom.lineEdgeCache &&
+            dom.lineEdgeCache.bookWidth === roundedBookWidth
+          ) {
+            isMidLine = dom.lineEdgeCache.isMidLine;
+            lineEndX = bookRect.left + dom.lineEdgeCache.lineEndOffsetFromBookLeft;
+          } else {
+            const detected = detectSameLineRightEdge(
+              dom.primaryEl,
+              chosenRect,
+              bookRect
+            );
+            isMidLine = detected.isMidLine;
+            lineEndX = detected.lineEndX;
+            dom.lineEdgeCache = {
+              bookWidth: roundedBookWidth,
+              isMidLine,
+              lineEndOffsetFromBookLeft: lineEndX - bookRect.left,
+            };
+          }
 
           const preferBottomY = isMidLine && curMode === 'interline';
           let rawY1 = preferBottomY

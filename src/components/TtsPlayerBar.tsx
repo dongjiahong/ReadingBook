@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   Check,
   ChevronDown,
+  ChevronRight,
+  ChevronsLeft,
   ChevronUp,
   Crosshair,
   GripHorizontal,
@@ -63,15 +65,17 @@ const SLEEP_OPTIONS = [
 ];
 const COLLAPSED_STORAGE_KEY = 'readingbook:tts-bar-collapsed';
 
-function readInitialCollapsed(isMobileLayout: boolean): boolean {
-  if (isMobileLayout) return true;
+type TtsBarMode = 'expanded' | 'compact' | 'edge';
+
+function readInitialBarMode(isMobileLayout: boolean): TtsBarMode {
   try {
     const raw = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
-    // 默认以紧凑灵动胶囊启动，彻底不挡正文；用户主动展开后才记住展开态
-    if (raw === null) return true;
-    return raw === '1';
+    if (raw === '2') return 'edge';
+    if (isMobileLayout) return 'compact';
+    if (raw === '0') return 'expanded';
+    return 'compact';
   } catch {
-    return true;
+    return 'compact';
   }
 }
 
@@ -120,8 +124,8 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   const [sleepPickerOpen, setSleepPickerOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState<boolean>(() =>
-    readInitialCollapsed(isMobileLayout)
+  const [barMode, setBarMode] = useState<TtsBarMode>(() =>
+    readInitialBarMode(isMobileLayout)
   );
   const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
@@ -240,31 +244,38 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
   // 移动端展开态点击正文阅读区自动收起回单行胶囊，绝不赖在正文上挡字
   useEffect(() => {
-    if (!open || !isMobileLayout || collapsed || voicePickerOpen) return;
+    if (!open || !isMobileLayout || barMode !== 'expanded' || voicePickerOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (target.closest('.tts-bar, .voice-sheet-backdrop')) return;
       if (target.closest('.mobile-reader__scroll')) {
-        setCollapsed(true);
+        setBarMode('compact');
         setSpeedPickerOpen(false);
         setSleepPickerOpen(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => window.removeEventListener('pointerdown', onPointerDown, true);
-  }, [open, isMobileLayout, collapsed, voicePickerOpen]);
+  }, [open, isMobileLayout, barMode, voicePickerOpen]);
 
-  const handleToggleCollapsed = useCallback((next: boolean) => {
-    setCollapsed(next);
+  const handleSetBarMode = useCallback((next: TtsBarMode) => {
+    setBarMode(next);
     setSpeedPickerOpen(false);
     setSleepPickerOpen(false);
     try {
-      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+      const val = next === 'expanded' ? '0' : next === 'compact' ? '1' : '2';
+      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, val);
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  const handleCycleBarMode = useCallback(() => {
+    const next: TtsBarMode =
+      barMode === 'expanded' ? 'compact' : barMode === 'compact' ? 'edge' : 'expanded';
+    handleSetBarMode(next);
+  }, [barMode, handleSetBarMode]);
 
   useBackHandler(open && voicePickerOpen, () => setVoicePickerOpen(false));
   useBackHandler(open && speedPickerOpen, () => setSpeedPickerOpen(false));
@@ -525,7 +536,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       }
       if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
-        handleToggleCollapsed(!collapsed);
+        handleCycleBarMode();
         return;
       }
       if (e.key === 'Escape') {
@@ -535,8 +546,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
           setSpeedPickerOpen(false);
         } else if (sleepPickerOpen) {
           setSleepPickerOpen(false);
-        } else if (!collapsed) {
-          handleToggleCollapsed(true);
+        } else if (barMode === 'expanded') {
+          handleSetBarMode('compact');
+        } else if (barMode === 'compact') {
+          handleSetBarMode('edge');
         }
       }
     };
@@ -546,14 +559,15 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
   }, [
     open,
     sentences.length,
-    collapsed,
+    barMode,
     voicePickerOpen,
     speedPickerOpen,
     sleepPickerOpen,
     handleTogglePlay,
     handleStepSpeed,
     handleLocateCurrent,
-    handleToggleCollapsed,
+    handleSetBarMode,
+    handleCycleBarMode,
     onLocate,
   ]);
 
@@ -595,7 +609,10 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
   const formattedSpeed = formatSpeedLabel(speed);
   const isExtracting = Boolean(extractingProgress && extractingProgress.done < extractingProgress.total);
-  const isCollapsed = collapsed && sentences.length > 0 && !isExtracting;
+  const effectiveMode: TtsBarMode =
+    sentences.length > 0 && !isExtracting ? barMode : 'expanded';
+  const isCompact = effectiveMode === 'compact';
+  const isEdge = effectiveMode === 'edge';
 
   const statusBadgeText = playState.loading
     ? '合成中'
@@ -605,7 +622,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
   // 桌面端智能停靠：优先在右侧画布底部与右下角 Dock 并排；空间不足时自动上移至 Dock 正上方并右对齐，绝不挡正文也不压住 Dock
   const barPositionStyle: React.CSSProperties | undefined = (() => {
-    if (isMobileLayout) return undefined;
+    if (isMobileLayout || isEdge) return undefined;
     if (dragPos) {
       return {
         left: `${dragPos.left}px`,
@@ -615,7 +632,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
       };
     }
     if (typeof anchorLeftPx === 'number') {
-      const estWidth = isCollapsed ? 420 : 440;
+      const estWidth = isCompact ? 420 : 440;
       const dockReserve = 340;
       const rightCanvasAvail = viewportWidth - anchorLeftPx - 18;
       if (rightCanvasAvail >= estWidth + dockReserve) {
@@ -634,7 +651,47 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
   return (
     <>
-      {isCollapsed ? (
+      {isEdge ? (
+        <div
+          ref={barRef}
+          className={`tts-bar tts-bar--edge ${playState.playing ? 'is-playing' : ''}`}
+          role="region"
+          aria-label="听书最简播放键"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            handleSetBarMode('compact');
+          }}
+        >
+          <button
+            type="button"
+            className="tts-bar__edge-play-btn"
+            title={
+              playState.playing
+                ? '暂停朗读 (Space · 右键或 M 展开)'
+                : '开始朗读 (Space · 右键或 M 展开)'
+            }
+            aria-label={playState.playing ? '暂停朗读' : '开始朗读'}
+            onClick={handleTogglePlay}
+          >
+            {playState.loading ? (
+              <Loader2 size={16} className="topbar__spinner" />
+            ) : playState.playing ? (
+              <Pause size={16} />
+            ) : (
+              <Play size={16} style={{ marginLeft: '2px' }} />
+            )}
+          </button>
+          <button
+            type="button"
+            className="tts-bar__edge-expand"
+            title="展开听书胶囊 (M)"
+            aria-label="展开听书胶囊"
+            onClick={() => handleSetBarMode('compact')}
+          >
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      ) : isCompact ? (
         <div
           ref={barRef}
           className={`tts-bar tts-bar--collapsed ${playState.playing ? 'is-playing' : ''}`}
@@ -678,8 +735,8 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
             <button
               type="button"
               className="tts-bar__mini-caption"
-              title="点击展开听书面板 (M)"
-              onClick={() => handleToggleCollapsed(false)}
+              title="点击展开听书面板"
+              onClick={() => handleSetBarMode('expanded')}
             >
               <span
                 className={`tts-wave ${playState.playing && !playState.loading ? 'is-active' : ''}`}
@@ -768,14 +825,24 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
 
             <button
               type="button"
+              className="tts-bar__mini-btn"
+              title="折叠到最左边，只留播放键 (M)"
+              aria-label="折叠到最左边"
+              onClick={() => handleSetBarMode('edge')}
+            >
+              <ChevronsLeft size={15} />
+            </button>
+
+            <button
+              type="button"
               className={`tts-bar__mini-btn tts-bar__expand-btn ${playState.error ? 'has-error' : ''}`}
               title={
                 playState.error
                   ? `展开面板（错误：${playState.error}）`
-                  : `展开听书面板 (M · ${progressPct}%)`
+                  : `展开听书面板 (${progressPct}%)`
               }
               aria-label="展开听书面板"
-              onClick={() => handleToggleCollapsed(false)}
+              onClick={() => handleSetBarMode('expanded')}
             >
               <ChevronUp size={15} />
             </button>
@@ -875,7 +942,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                   className="topbar__icon-btn"
                   title="收起为灵动胶囊 (M)"
                   aria-label="收起为灵动胶囊"
-                  onClick={() => handleToggleCollapsed(true)}
+                  onClick={() => handleSetBarMode('compact')}
                 >
                   <ChevronDown size={15} />
                 </button>
@@ -1101,7 +1168,7 @@ export const TtsPlayerBar: React.FC<TtsPlayerBarProps> = ({
                   <span>← / → 切句</span>
                   <span>[ / ] 倍速</span>
                   <span>L 当前位置</span>
-                  <span>M 胶囊</span>
+                  <span>M 三态折叠</span>
                 </div>
               </div>
             </>

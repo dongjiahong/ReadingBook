@@ -4,8 +4,8 @@ import type { DocFormat, TocEntry } from '../types';
  * Binary-searches the first element whose bottom edge is below `thresholdY`,
  * assuming elements are laid out monotonically from top to bottom.
  */
-function findFirstVisibleIndex(
-  nodes: NodeListOf<HTMLElement>,
+export function findFirstVisibleIndex(
+  nodes: ArrayLike<HTMLElement>,
   thresholdY: number
 ): number {
   if (nodes.length === 0) return -1;
@@ -34,14 +34,18 @@ export function findActiveTocIndex(params: {
   scroller: HTMLElement | null;
   bookHost: HTMLElement | null;
   paragraphIndexMap: Map<string, number>;
+  cachedNodes?: HTMLElement[] | null;
 }): number {
-  const { toc, docFormat, scroller, bookHost, paragraphIndexMap } = params;
+  const { toc, docFormat, scroller, bookHost, paragraphIndexMap, cachedNodes } = params;
   if (toc.length === 0 || !scroller || !bookHost) return -1;
 
   const thresholdY = scroller.getBoundingClientRect().top + 44;
 
   if (docFormat === 'epub') {
-    const nodes = bookHost.querySelectorAll<HTMLElement>('[data-paragraph-id]');
+    const nodes: ArrayLike<HTMLElement> =
+      cachedNodes && cachedNodes.length > 0
+        ? cachedNodes
+        : bookHost.querySelectorAll<HTMLElement>('[data-paragraph-id]');
     const hit = findFirstVisibleIndex(nodes, thresholdY);
     if (hit < 0) return -1;
     const pid = nodes[hit].dataset.paragraphId;
@@ -60,7 +64,10 @@ export function findActiveTocIndex(params: {
     return bestIndex;
   }
 
-  const pages = bookHost.querySelectorAll<HTMLElement>('[data-pdf-page]');
+  const pages: ArrayLike<HTMLElement> =
+    cachedNodes && cachedNodes.length > 0
+      ? cachedNodes
+      : bookHost.querySelectorAll<HTMLElement>('[data-pdf-page]');
   const hit = findFirstVisibleIndex(pages, thresholdY);
   if (hit < 0) return -1;
   const curPage = Number(pages[hit].dataset.pdfPage);

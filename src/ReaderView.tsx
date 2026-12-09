@@ -101,7 +101,11 @@ import {
   revokeImageUrl,
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
-import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
+import {
+  findActiveTocIndex,
+  findFirstVisibleIndex,
+  scrollTocListToActive,
+} from './utils/tocProgress';
 import type { TtsSentence } from './utils/ttsEngine';
 import { applyTtsSentenceFocus, clearTtsHighlight } from './utils/ttsHighlightAndScroll';
 
@@ -2132,6 +2136,27 @@ export default function ReaderView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pdfCropMode]);
 
+  // 缓存正文段落 / PDF 页面节点数组，消除滚动时的全 DOM 树 querySelectorAll 遍历
+  const bookNodesCacheRef = useRef<HTMLElement[] | null>(null);
+  useEffect(() => {
+    bookNodesCacheRef.current = null;
+  }, [docReady, docFormat, paragraphs, pdfSource]);
+
+  const getCachedBookNodes = useCallback((): HTMLElement[] => {
+    const cached = bookNodesCacheRef.current;
+    if (cached && cached.length > 0 && cached[0].isConnected) {
+      return cached;
+    }
+    const bookEl = bookStickyRef.current;
+    if (!bookEl) return [];
+    const selector = docFormat === 'pdf' ? '[data-pdf-page]' : '[data-paragraph-id]';
+    const fresh = Array.from(bookEl.querySelectorAll<HTMLElement>(selector));
+    if (fresh.length > 0) {
+      bookNodesCacheRef.current = fresh;
+    }
+    return fresh;
+  }, [docFormat]);
+
   const syncActiveTocIndex = useCallback(() => {
     const next = findActiveTocIndex({
       toc,
@@ -2139,9 +2164,10 @@ export default function ReaderView({
       scroller: unifiedScrollRef.current,
       bookHost: bookStickyRef.current,
       paragraphIndexMap,
+      cachedNodes: getCachedBookNodes(),
     });
     setActiveTocIndex((prev) => (prev === next ? prev : next));
-  }, [toc, docFormat, paragraphIndexMap]);
+  }, [toc, docFormat, paragraphIndexMap, getCachedBookNodes]);
 
   useEffect(() => {
     if (!docReady || toc.length === 0) {
@@ -2166,11 +2192,12 @@ export default function ReaderView({
         scroller: unifiedScrollRef.current,
         bookHost: bookStickyRef.current,
         paragraphIndexMap,
+        cachedNodes: getCachedBookNodes(),
       });
       scrollTocListToActive(tocListRef.current, idx);
     });
     return () => cancelAnimationFrame(raf);
-  }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex]);
+  }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex, getCachedBookNodes]);
 
   const handleTocJump = useCallback((entry: TocEntry, index?: number) => {
     const selector =
@@ -2221,48 +2248,46 @@ export default function ReaderView({
     };
     let ratio = fallbackRatio;
 
-    const bookEl = bookStickyRef.current;
-    if (bookEl && docFormat === 'epub') {
-      const nodes = bookEl.querySelectorAll<HTMLElement>('[data-paragraph-id]');
-      for (let i = 0; i < nodes.length; i += 1) {
-        const rect = nodes[i].getBoundingClientRect();
-        if (rect.bottom > scrollerRect.top + 8) {
-          const pid = nodes[i].dataset.paragraphId;
-          if (pid) {
-            saved.paragraphId = pid;
-            saved.offsetY = Math.round(rect.top - scrollerRect.top);
-            const idx = paragraphIndexMap.get(pid);
-            if (idx !== undefined && paragraphs.length > 1) {
-              ratio = max > 0 && el.scrollTop >= max - 4
+    const nodes = getCachedBookNodes();
+    if (nodes.length > 0 && docFormat === 'epub') {
+      const hit = findFirstVisibleIndex(nodes, scrollerRect.top + 8);
+      if (hit >= 0) {
+        const node = nodes[hit];
+        const rect = node.getBoundingClientRect();
+        const pid = node.dataset.paragraphId;
+        if (pid) {
+          saved.paragraphId = pid;
+          saved.offsetY = Math.round(rect.top - scrollerRect.top);
+          const idx = paragraphIndexMap.get(pid);
+          if (idx !== undefined && paragraphs.length > 1) {
+            ratio =
+              max > 0 && el.scrollTop >= max - 4
                 ? 1
                 : Math.min(1, Math.max(0, idx / (paragraphs.length - 1)));
-            }
           }
-          break;
         }
       }
-    } else if (bookEl && docFormat === 'pdf') {
-      const pages = bookEl.querySelectorAll<HTMLElement>('[data-pdf-page]');
-      for (let i = 0; i < pages.length; i += 1) {
-        const rect = pages[i].getBoundingClientRect();
-        if (rect.bottom > scrollerRect.top + 8) {
-          const pageNum = Number(pages[i].dataset.pdfPage);
-          if (Number.isFinite(pageNum) && pageNum > 0) {
-            saved.pdfPage = pageNum;
-            saved.offsetY = Math.round(rect.top - scrollerRect.top);
-            if (pages.length > 1) {
-              ratio = max > 0 && el.scrollTop >= max - 4
+    } else if (nodes.length > 0 && docFormat === 'pdf') {
+      const hit = findFirstVisibleIndex(nodes, scrollerRect.top + 8);
+      if (hit >= 0) {
+        const page = nodes[hit];
+        const rect = page.getBoundingClientRect();
+        const pageNum = Number(page.dataset.pdfPage);
+        if (Number.isFinite(pageNum) && pageNum > 0) {
+          saved.pdfPage = pageNum;
+          saved.offsetY = Math.round(rect.top - scrollerRect.top);
+          if (nodes.length > 1) {
+            ratio =
+              max > 0 && el.scrollTop >= max - 4
                 ? 1
-                : Math.min(1, Math.max(0, (pageNum - 1) / (pages.length - 1)));
-            }
+                : Math.min(1, Math.max(0, (pageNum - 1) / (nodes.length - 1)));
           }
-          break;
         }
       }
     }
 
     return { progress: ratio, locator: JSON.stringify(saved) };
-  }, [docFormat, paragraphIndexMap, paragraphs.length]);
+  }, [docFormat, paragraphIndexMap, paragraphs.length, getCachedBookNodes]);
 
   const handleScroll = useCallback(() => {
     if (showTtsRef.current && Date.now() > ttsScrollLockUntilRef.current) {
@@ -2271,11 +2296,12 @@ export default function ReaderView({
     // 滚动后操作条会错位，直接收起。
     setAnchorActions((prev) => (prev ? null : prev));
     bumpSync();
+    // 章节标题追踪节流至 200ms，避免触控板惯性滚动期间每帧重复读取布局
     if (tocRafRef.current === null) {
-      tocRafRef.current = requestAnimationFrame(() => {
+      tocRafRef.current = window.setTimeout(() => {
         tocRafRef.current = null;
         syncActiveTocIndex();
-      });
+      }, 200);
     }
     const el = unifiedScrollRef.current;
     if (!el) return;
@@ -2293,7 +2319,7 @@ export default function ReaderView({
   useEffect(() => {
     return () => {
       if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
-      if (tocRafRef.current !== null) cancelAnimationFrame(tocRafRef.current);
+      if (tocRafRef.current !== null) window.clearTimeout(tocRafRef.current);
       const last = lastProgressRef.current;
       if (!last) return;
       onProgress(book.id, last.progress, last.locator);

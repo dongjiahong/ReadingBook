@@ -845,9 +845,7 @@
   gap: 9px;
   padding: 12px 14px 12px;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
@@ -889,6 +887,100 @@
 
 .is-mobile .mobile-reader.is-chrome-hidden .tts-bar.tts-bar--collapsed {
   bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 第三级折叠：贴靠最左侧，只留一个播放/暂停键，悬停渐现微展开耳标 */
+.tts-bar--edge {
+  left: 10px;
+  right: auto;
+  bottom: 20px;
+  width: auto;
+  padding: 0;
+  gap: 0;
+  flex-direction: row;
+  align-items: center;
+  border-radius: 999px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.tts-bar--edge.is-playing {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.is-mobile .tts-bar.tts-bar--edge {
+  left: 10px;
+  right: auto;
+  width: auto;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+
+.is-mobile .mobile-reader.is-chrome-hidden .tts-bar.tts-bar--edge {
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+}
+
+.tts-bar__edge-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #2563eb 22%, transparent);
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.34), 0 1px 3px rgba(15, 23, 42, 0.16);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.2s ease;
+}
+
+.tts-bar__edge-play-btn:hover {
+  background: #1d4ed8;
+  transform: scale(1.05);
+}
+
+.tts-bar--edge.is-playing .tts-bar__edge-play-btn {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18), 0 8px 22px rgba(37, 99, 235, 0.38);
+}
+
+.tts-bar__edge-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 28px;
+  margin-left: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  transition: opacity 0.16s ease, transform 0.16s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.tts-bar--edge:hover .tts-bar__edge-expand,
+.tts-bar--edge:focus-within .tts-bar__edge-expand {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.tts-bar__edge-expand:hover {
+  color: var(--text-strong);
+  background: var(--hover-bg);
+}
+
+.is-mobile .tts-bar__edge-expand {
+  opacity: 0.72;
+  transform: translateX(0);
+  pointer-events: auto;
 }
 
 /* 3-bar Audio Waveform Indicator */
