@@ -677,7 +677,6 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                   height={image.height}
                   loading="lazy"
                   decoding="async"
-                  title="点击放大查看图片"
                   onLoad={onLayoutChange}
                   onClick={(e) => {
                     e.stopPropagation();

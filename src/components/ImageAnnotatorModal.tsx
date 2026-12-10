@@ -352,6 +352,7 @@ function wrapTextLines(
     ctx.font = font;
   }
 
+  const limit = maxWidth + 0.5;
   const result: string[] = [];
   for (const para of paragraphs) {
     if (!para) {
@@ -361,7 +362,7 @@ function wrapTextLines(
     let line = '';
     for (const ch of para) {
       const next = line + ch;
-      if (line.length > 0 && measure(next) > maxWidth) {
+      if (line.length > 0 && measure(next) > limit) {
         const lastSpace = line.lastIndexOf(' ');
         if (lastSpace > 0 && ch !== ' ') {
           result.push(line.slice(0, lastSpace));
@@ -1220,24 +1221,50 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
   }, []);
 
   const imgToStageCss = useCallback(
-    (imgX: number, imgY: number, baseSize = DEFAULT_TEXT_BASE_SIZE) => {
+    (
+      imgX: number,
+      imgY: number,
+      baseSize = DEFAULT_TEXT_BASE_SIZE,
+      bgStyle: TextBgStyle = 'none'
+    ) => {
       const canvas = canvasRef.current;
       const stage = stageRef.current;
-      if (!canvas || !stage) return { cssX: 16, cssY: 16, fontSize: 16 };
+      if (!canvas || !stage) {
+        return {
+          cssX: 16,
+          cssY: 16,
+          fontSize: 16,
+          lineHeight: 21,
+          padX: 5,
+          padY: 2,
+          borderRadius: 5,
+          scaleX: 1,
+        };
+      }
       const rect = canvas.getBoundingClientRect();
       const stageRect = stage.getBoundingClientRect();
       const scaleX = rect.width / canvas.width;
       const scaleY = rect.height / canvas.height;
       const strokeScale = getStrokeScale(canvas.width, canvas.height);
-      const { fontSize } = getTextMetrics(strokeScale, baseSize);
-      const rawCssX = rect.left - stageRect.left + imgX * scaleX;
-      const rawCssY = rect.top - stageRect.top + imgY * scaleY;
-      const maxCssX = Math.max(8, stageRect.width - 130);
-      const maxCssY = Math.max(8, stageRect.height - 44);
+      const { fontSize, lineHeight } = getTextMetrics(strokeScale, baseSize);
+      const hasBg = bgStyle !== 'none';
+      const padX = hasBg ? Math.max(8, Math.round(fontSize * 0.36)) * scaleX : 5;
+      const padY = hasBg ? Math.max(5, Math.round(fontSize * 0.22)) * scaleY : 2;
+      const borderRadius = hasBg ? Math.max(6, Math.round(fontSize * 0.26)) * scaleX : 5;
+      const borderCss = 1.5;
+      const rawCssX = rect.left - stageRect.left + imgX * scaleX - padX - borderCss;
+      const rawCssY = rect.top - stageRect.top + imgY * scaleY - padY - borderCss;
+      const maxCssX = Math.max(4, stageRect.width - 120);
+      const maxCssY = Math.max(4, stageRect.height - 40);
       return {
-        cssX: Math.min(Math.max(8, rawCssX), maxCssX),
-        cssY: Math.min(Math.max(8, rawCssY), maxCssY),
-        fontSize: Math.max(9, Math.min(96, Math.round(fontSize * scaleX))),
+        cssX: Math.min(Math.max(4, rawCssX), maxCssX),
+        cssY: Math.min(Math.max(4, rawCssY), maxCssY),
+        fontSize: Math.max(8, Math.min(96, Number((fontSize * scaleX).toFixed(2)))),
+        lineHeight: Math.max(10, Math.min(130, Number((lineHeight * scaleY).toFixed(2)))),
+        padX: Number(padX.toFixed(2)),
+        padY: Number(padY.toFixed(2)),
+        borderRadius: Number(borderRadius.toFixed(2)),
+        scaleX,
       };
     },
     []
@@ -1341,12 +1368,28 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
 
   const textDraftValue = textDraft?.value ?? '';
   const textDraftFontSize = textDraft?.fontSize ?? DEFAULT_TEXT_BASE_SIZE;
+  const textDraftBgStyle = textDraft?.bgStyle ?? 'none';
   useEffect(() => {
     const el = textInputRef.current;
     if (!el || textSessionId === null) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
-  }, [textDraftValue, textDraftFontSize, textSessionId, zoom]);
+  }, [textDraftValue, textDraftFontSize, textDraftBgStyle, textSessionId, zoom]);
+
+  useEffect(() => {
+    const el = textInputRef.current;
+    if (!el || textSessionId === null || typeof ResizeObserver === 'undefined') return;
+    let lastWidth = el.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      const w = el.offsetWidth;
+      if (Math.abs(w - lastWidth) < 1) return;
+      lastWidth = w;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [textSessionId]);
 
   const getCommittedTextMaxWidth = useCallback((draft: TextDraftState): number | undefined => {
     const el = textInputRef.current;
@@ -1355,11 +1398,11 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0) {
         const imgPerCss = canvas.width / rect.width;
-        const cssWidth = el.offsetWidth;
-        const wasResized = Math.abs(cssWidth - draft.initialCssWidth) > 4;
-        if (wasResized || draft.maxWidth !== undefined) {
-          return Math.max(48, (cssWidth - 10) * imgPerCss);
-        }
+        const computed = window.getComputedStyle(el);
+        const padLeft = parseFloat(computed.paddingLeft) || 0;
+        const padRight = parseFloat(computed.paddingRight) || 0;
+        const innerCssWidth = Math.max(24, el.clientWidth - padLeft - padRight);
+        return Math.max(48, innerCssWidth * imgPerCss);
       }
     }
     return draft.maxWidth;
@@ -1437,13 +1480,11 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
     (shape: Extract<Shape, { kind: 'text' }>) => {
       const baseSize = shape.fontSize ?? DEFAULT_TEXT_BASE_SIZE;
       const bg = shape.bgStyle ?? 'none';
-      const pos = imgToStageCss(shape.x, shape.y, baseSize);
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const scaleX = canvas && rect && canvas.width > 0 ? rect.width / canvas.width : 1;
+      const pos = imgToStageCss(shape.x, shape.y, baseSize, bg);
+      const extraCssWidth = pos.padX * 2 + 3;
       const initialCssWidth = shape.maxWidth
-        ? Math.max(110, Math.round(shape.maxWidth * scaleX) + 12)
-        : 200;
+        ? Math.max(72, Math.round(shape.maxWidth * pos.scaleX + extraCssWidth))
+        : 220;
       textSessionSeqRef.current += 1;
       setSelectedId(shape.id);
       setTextBaseSize(baseSize);
@@ -2191,7 +2232,9 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         openTextEditorForShape(hit);
         return;
       }
-      const pos = imgToStageCss(pt.imgX, pt.imgY, textBaseSize);
+      const pos = imgToStageCss(pt.imgX, pt.imgY, textBaseSize, textBg);
+      const availCssWidth = Math.max(110, Math.floor(pt.stageWidth - pos.cssX - 12));
+      const initialCssWidth = Math.min(220, availCssWidth);
       textSessionSeqRef.current += 1;
       setSelectedId(null);
       setTextDraft({
@@ -2205,7 +2248,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         color,
         fontSize: textBaseSize,
         bgStyle: textBg,
-        initialCssWidth: 200,
+        initialCssWidth,
       });
       return;
     }
@@ -2387,7 +2430,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
         (tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair');
 
   const textInputPos = textDraft
-    ? imgToStageCss(textDraft.imgX, textDraft.imgY, textDraft.fontSize)
+    ? imgToStageCss(textDraft.imgX, textDraft.imgY, textDraft.fontSize, textDraft.bgStyle)
     : null;
   const textInputFontSize = textInputPos?.fontSize ?? 15;
 
@@ -2666,9 +2709,12 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
               width: `${textDraft.initialCssWidth}px`,
               color: textDraft.color,
               fontSize: `${textInputFontSize}px`,
+              lineHeight: `${textInputPos.lineHeight}px`,
+              padding: `${textInputPos.padY}px ${textInputPos.padX}px`,
+              borderRadius: `${textInputPos.borderRadius}px`,
             }}
             rows={1}
-            placeholder="输入文字，Enter 换行"
+            placeholder="输入文字（可拖右下角调宽）"
             value={textDraft.value}
             onMouseDown={(e) => e.stopPropagation()}
             onChange={(e) =>
@@ -2894,7 +2940,7 @@ export const ImageAnnotatorModal: React.FC<ImageAnnotatorModalProps> = ({
                 <span>完成</span>
               </button>
               <span className="img-annotator-selection-hint">
-                Enter 换行 · ⌘+Enter 确认
+                拖右下角调宽 · Enter 换行 · ⌘+Enter 确认
               </span>
             </>
           )}

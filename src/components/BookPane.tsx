@@ -637,7 +637,6 @@ const EpubImage: React.FC<EpubImageProps> = ({
             alt={paragraph.imageAlt || ''}
             loading="eager"
             decoding="async"
-            title={onPreviewImage ? '点击放大查看' : undefined}
             style={
               inlineSize
                 ? { width: `${inlineSize}px`, height: 'auto' }
