@@ -45,10 +45,12 @@ export interface SyncResultSummary {
   anchorsCount: number;
   cardsCount: number;
   edgesCount: number;
+  notesCount?: number;
   booksMerged: number;
   anchorsMerged: number;
   cardsMerged: number;
   edgesMerged: number;
+  notesMerged?: number;
   filesPulled: number;
   filesPushed: number;
   updatedBooks: RemoteBookUpdate[];
@@ -57,6 +59,7 @@ export interface SyncResultSummary {
 export interface RemoteBookUpdate {
   bookId: string;
   annotationsChanged: boolean;
+  notesChanged?: boolean;
   progressChanged: boolean;
   progress?: number;
   locator?: string | null;
@@ -176,12 +179,26 @@ interface RawEdgeRow {
   deleted_at: number | null;
 }
 
+interface RawBookNoteRow {
+  id: string;
+  book_id: string;
+  scope: string;
+  toc_target: string | null;
+  toc_label: string | null;
+  title: string;
+  content_md: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
 interface SyncPayload {
   version: number;
   books: RawBookRow[];
   anchors: RawAnchorRow[];
   cards: RawCardRow[];
   edges: RawEdgeRow[];
+  notes?: RawBookNoteRow[];
 }
 
 async function getDb(): Promise<Database> {
@@ -255,6 +272,8 @@ export async function computeLocalDataRev(): Promise<number> {
        SELECT MAX(COALESCE(layout_updated_at, 0)) AS ts FROM cards
        UNION ALL
        SELECT MAX(COALESCE(updated_at, 0)) AS ts FROM edges
+       UNION ALL
+       SELECT MAX(COALESCE(updated_at, 0)) AS ts FROM book_notes
      )`
   );
   return Number(rows[0]?.max_ts ?? 0) || 0;
@@ -323,13 +342,14 @@ export async function updatePeerSyncMeta(
 
 export async function exportSyncPayload(): Promise<SyncPayload> {
   const db = await getDb();
-  const [books, anchors, cards, edges] = await Promise.all([
+  const [books, anchors, cards, edges, notes] = await Promise.all([
     db.select<RawBookRow[]>('SELECT * FROM books'),
     db.select<RawAnchorRow[]>('SELECT * FROM anchors'),
     db.select<RawCardRow[]>('SELECT * FROM cards'),
     db.select<RawEdgeRow[]>('SELECT * FROM edges'),
+    db.select<RawBookNoteRow[]>('SELECT * FROM book_notes'),
   ]);
-  return { version: 2, books, anchors, cards, edges };
+  return { version: 2, books, anchors, cards, edges, notes };
 }
 
 export async function mergeSyncPayload(remote: SyncPayload): Promise<{
@@ -337,25 +357,29 @@ export async function mergeSyncPayload(remote: SyncPayload): Promise<{
   anchorsMerged: number;
   cardsMerged: number;
   edgesMerged: number;
+  notesMerged: number;
   updatedBooks: RemoteBookUpdate[];
 }> {
   const db = await getDb();
-  const [localBooks, localAnchors, localCards, localEdges] = await Promise.all([
+  const [localBooks, localAnchors, localCards, localEdges, localNotes] = await Promise.all([
     db.select<RawBookRow[]>('SELECT * FROM books'),
     db.select<RawAnchorRow[]>('SELECT * FROM anchors'),
     db.select<RawCardRow[]>('SELECT * FROM cards'),
     db.select<RawEdgeRow[]>('SELECT * FROM edges'),
+    db.select<RawBookNoteRow[]>('SELECT * FROM book_notes'),
   ]);
 
   const bookMap = new Map(localBooks.map((r) => [r.id, r]));
   const anchorMap = new Map(localAnchors.map((r) => [r.id, r]));
   const cardMap = new Map(localCards.map((r) => [r.id, r]));
   const edgeMap = new Map(localEdges.map((r) => [r.id, r]));
+  const noteMap = new Map(localNotes.map((r) => [r.id, r]));
 
   let booksMerged = 0;
   let anchorsMerged = 0;
   let cardsMerged = 0;
   let edgesMerged = 0;
+  let notesMerged = 0;
   const bookUpdates = new Map<string, RemoteBookUpdate>();
   const touchBook = (bookId: string): RemoteBookUpdate => {
     let entry = bookUpdates.get(bookId);
@@ -550,11 +574,42 @@ export async function mergeSyncPayload(remote: SyncPayload): Promise<{
     }
   }
 
+  for (const rn of remote.notes ?? []) {
+    const ln = noteMap.get(rn.id);
+    if (!ln) {
+      await db.execute(
+        `INSERT INTO book_notes
+           (id, book_id, scope, toc_target, toc_label, title, content_md, created_at, updated_at, deleted_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          rn.id, rn.book_id, rn.scope, rn.toc_target, rn.toc_label,
+          rn.title, rn.content_md, rn.created_at, rn.updated_at, rn.deleted_at,
+        ]
+      );
+      notesMerged += 1;
+      touchBook(rn.book_id).notesChanged = true;
+    } else if (rn.updated_at > ln.updated_at) {
+      await db.execute(
+        `UPDATE book_notes SET
+           scope = $1, toc_target = $2, toc_label = $3, title = $4,
+           content_md = $5, updated_at = $6, deleted_at = $7
+         WHERE id = $8`,
+        [
+          rn.scope, rn.toc_target, rn.toc_label, rn.title,
+          rn.content_md, rn.updated_at, rn.deleted_at, rn.id,
+        ]
+      );
+      notesMerged += 1;
+      touchBook(rn.book_id).notesChanged = true;
+    }
+  }
+
   return {
     booksMerged,
     anchorsMerged,
     cardsMerged,
     edgesMerged,
+    notesMerged,
     updatedBooks: Array.from(bookUpdates.values()),
   };
 }
@@ -589,13 +644,18 @@ function formatSyncSummary(
     anchorsMerged: number;
     cardsMerged: number;
     edgesMerged: number;
+    notesMerged?: number;
     filesPulled: number;
     filesPushed: number;
   }
 ): string {
   const parts: string[] = [];
   const metaChanges =
-    res.booksMerged + res.anchorsMerged + res.cardsMerged + res.edgesMerged;
+    res.booksMerged +
+    res.anchorsMerged +
+    res.cardsMerged +
+    res.edgesMerged +
+    (res.notesMerged ?? 0);
   if (metaChanges > 0) parts.push(`${metaChanges} 项更新`);
   if (res.filesPulled > 0) parts.push(`拉取 ${res.filesPulled} 个文件`);
   if (res.filesPushed > 0) parts.push(`推送 ${res.filesPushed} 个文件`);
@@ -666,10 +726,12 @@ export async function syncWithPeer(
     anchorsCount: remotePayload.anchors.length,
     cardsCount: remotePayload.cards.length,
     edgesCount: remotePayload.edges.length,
+    notesCount: remotePayload.notes?.length ?? 0,
     booksMerged: merged.booksMerged,
     anchorsMerged: merged.anchorsMerged,
     cardsMerged: merged.cardsMerged,
     edgesMerged: merged.edgesMerged,
+    notesMerged: merged.notesMerged,
     filesPulled,
     filesPushed,
     updatedBooks: merged.updatedBooks,
@@ -907,6 +969,7 @@ async function runSinglePeerSync(
       res.anchorsMerged > 0 ||
       res.cardsMerged > 0 ||
       res.edgesMerged > 0 ||
+      (res.notesMerged ?? 0) > 0 ||
       res.filesPulled > 0
     ) {
       libraryChangedCallback?.();
@@ -1299,7 +1362,8 @@ export async function initSyncHost(
             merged.booksMerged > 0 ||
             merged.anchorsMerged > 0 ||
             merged.cardsMerged > 0 ||
-            merged.edgesMerged > 0
+            merged.edgesMerged > 0 ||
+            merged.notesMerged > 0
           ) {
             onLibraryChanged();
             emitRemoteUpdates(merged.updatedBooks);

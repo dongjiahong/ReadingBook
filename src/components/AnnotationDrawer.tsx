@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, X } from 'lucide-react';
+import { Bookmark, Image as ImageIcon, Quote, X } from 'lucide-react';
 import { ANCHOR_COLORS } from './SelectionPopover';
 import type {
   AnchorColor,
@@ -9,6 +9,7 @@ import type {
   TocEntry,
 } from '../types';
 import type { SearchResultAction } from './SearchModal';
+import { formatNoteRefToken } from '../utils/noteMarkdown';
 
 interface AnnotationDrawerProps {
   anchors: BookAnchor[];
@@ -16,6 +17,7 @@ interface AnnotationDrawerProps {
   paragraphs: BookParagraph[];
   toc?: TocEntry[];
   initialTagFilter?: string | null;
+  onCiteToNote?: (token: string) => void;
   onClose: () => void;
   onSelect: (action: SearchResultAction) => void;
 }
@@ -33,6 +35,9 @@ interface ReviewEntry {
   isPlainAnchor: boolean;
   locationLabel: string;
   orderKey: number;
+  refKind: 'card' | 'anchor';
+  refId: string;
+  refLabel: string;
   action: SearchResultAction;
 }
 
@@ -63,6 +68,7 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
   paragraphs,
   toc = [],
   initialTagFilter = null,
+  onCiteToNote,
   onClose,
   onSelect,
 }) => {
@@ -72,16 +78,13 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
   const [cardsOnly, setCardsOnly] = useState(false);
 
   useEffect(() => {
-    if (initialTagFilter) {
-      setTagFilter(initialTagFilter);
-    }
+    if (initialTagFilter) setTagFilter(initialTagFilter);
   }, [initialTagFilter]);
 
   const allEntries = useMemo<ReviewEntry[]>(() => {
     const paraIndex = new Map<string, number>();
     paragraphs.forEach((p, idx) => paraIndex.set(p.id, idx));
 
-    // 建立有序章节索引，用于把每条批注定位到真实章节名
     const epubTocSorted = toc
       .filter((t) => t.kind === 'epub')
       .map((t) => ({
@@ -136,18 +139,26 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
           : (paraIndex.get(anchor.paragraphId) ?? 900000) * 1000 + anchor.startOffset
         : 990000000 + Math.round(card.y);
       const locationLabel = resolveChapterLabel(anchor);
+      const trimmedNote = card.body.trim();
+      const trimmedQuote = anchor?.quote?.trim() || '';
 
       list.push({
         key: `card-${card.id}`,
         color,
-        quote: anchor?.quote?.trim() || '',
-        note: card.body.trim(),
+        quote: trimmedQuote,
+        note: trimmedNote,
         tags: extractTags(card.body),
         imageCount: card.images?.length ?? 0,
         thumbUrl: card.images?.[0]?.thumbUrl || undefined,
         isPlainAnchor: false,
         locationLabel,
         orderKey,
+        refKind: 'card',
+        refId: card.id,
+        refLabel:
+          trimmedNote.split('\n')[0]?.trim().slice(0, 20) ||
+          trimmedQuote.slice(0, 20) ||
+          '批注卡片',
         action: { kind: 'card', cardId: card.id, anchorId: card.anchorId },
       });
     }
@@ -160,11 +171,12 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
         : (paraIndex.get(anchor.paragraphId) ?? 900000) * 1000 + anchor.startOffset;
       const chapter = resolveChapterLabel(anchor);
       const styleLabel = anchor.style === 'highlight' ? '高亮' : '划线';
+      const trimmedQuote = anchor.quote.trim();
 
       list.push({
         key: `anchor-${anchor.id}`,
         color,
-        quote: anchor.quote.trim(),
+        quote: trimmedQuote,
         note: '',
         tags: [],
         imageCount: 0,
@@ -174,6 +186,9 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
             ? `纯${styleLabel}`
             : `${chapter} · ${styleLabel}`,
         orderKey,
+        refKind: 'anchor',
+        refId: anchor.id,
+        refLabel: trimmedQuote.slice(0, 20) || '原文标注',
         action: { kind: 'anchor', anchorId: anchor.id },
       });
     }
@@ -219,8 +234,9 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
     <aside className="review-drawer" aria-label="批注复盘列表">
       <div className="review-drawer__header">
         <div className="review-drawer__title">
+          <Bookmark size={14} />
           <span>批注复盘</span>
-          <span className="review-drawer__count">{filtered.length}</span>
+          <span className="review-drawer__count">{allEntries.length}</span>
         </div>
         <button
           type="button"
@@ -314,11 +330,18 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
           <div className="review-drawer__empty">当前筛选条件下没有批注</div>
         ) : (
           filtered.map((item) => (
-            <button
+            <div
               key={item.key}
-              type="button"
               className="review-item"
+              role="button"
+              tabIndex={0}
               onClick={() => onSelect(item.action)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(item.action);
+                }
+              }}
             >
               <div className="review-item__meta">
                 <span
@@ -332,6 +355,25 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
                   <span className="review-item__img-badge">
                     <ImageIcon size={10} />×{item.imageCount}
                   </span>
+                )}
+                {onCiteToNote && (
+                  <button
+                    type="button"
+                    className="review-item__cite-btn"
+                    title="引用这条批注到右侧书本笔记"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const token = formatNoteRefToken(
+                        item.refKind,
+                        item.refId,
+                        item.refLabel
+                      );
+                      onCiteToNote(token);
+                    }}
+                  >
+                    <Quote size={10} />
+                    <span>引用</span>
+                  </button>
                 )}
               </div>
 
@@ -351,7 +393,7 @@ export const AnnotationDrawer: React.FC<AnnotationDrawerProps> = ({
                   loading="lazy"
                 />
               )}
-            </button>
+            </div>
           ))
         )}
       </div>

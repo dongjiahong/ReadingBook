@@ -178,3 +178,20 @@ export interface TocEntry {
   depth: number;
   kind: 'epub' | 'pdf';
 }
+
+export type BookNoteScope = 'book' | 'chapter' | 'topic';
+
+/** Long-form structured Markdown note (whole-book, chapter summary, or topic note). */
+export interface BookNote {
+  id: string;
+  bookId: string;
+  scope: BookNoteScope;
+  /** For `chapter` notes: matches `TocEntry.target` (paragraphId for EPUB or page number for PDF). */
+  tocTarget?: string;
+  /** Snapshot of chapter heading label for display even before TOC loads. */
+  tocLabel?: string;
+  title: string;
+  contentMd: string;
+  createdAt: number;
+  updatedAt: number;
+}

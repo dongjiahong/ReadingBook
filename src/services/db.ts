@@ -5,6 +5,8 @@ import type {
   AnchorColor,
   BookAnchor,
   BookAnnotations,
+  BookNote,
+  BookNoteScope,
   BookRecord,
   CardEdge,
   CardImage,
@@ -134,6 +136,36 @@ interface EdgeRow {
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+}
+
+interface BookNoteRow {
+  id: string;
+  book_id: string;
+  scope: string;
+  toc_target: string | null;
+  toc_label: string | null;
+  title: string;
+  content_md: string;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
+function toBookNote(row: BookNoteRow): BookNote {
+  const scope: BookNoteScope =
+    row.scope === 'book' || row.scope === 'chapter' ? row.scope : 'topic';
+  const note: BookNote = {
+    id: row.id,
+    bookId: row.book_id,
+    scope,
+    title: row.title,
+    contentMd: row.content_md,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+  if (row.toc_target) note.tocTarget = row.toc_target;
+  if (row.toc_label) note.tocLabel = row.toc_label;
+  return note;
 }
 
 function toBookRecord(row: BookRow): BookRecord {
@@ -361,6 +393,10 @@ export async function deleteBookRecord(id: string): Promise<void> {
   );
   await db.execute(
     'UPDATE edges SET deleted_at = $1, updated_at = $1 WHERE book_id = $2 AND deleted_at IS NULL',
+    [now, id]
+  );
+  await db.execute(
+    'UPDATE book_notes SET deleted_at = $1, updated_at = $1 WHERE book_id = $2 AND deleted_at IS NULL',
     [now, id]
   );
   await db.execute(
@@ -828,6 +864,60 @@ export async function saveSettings(settings: ReaderSettings): Promise<void> {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [JSON.stringify(settings)]
   );
+}
+
+export async function loadBookNotes(bookId: string): Promise<BookNote[]> {
+  const db = await getDb();
+  const rows = await db.select<BookNoteRow[]>(
+    `SELECT * FROM book_notes
+     WHERE book_id = $1 AND deleted_at IS NULL
+     ORDER BY
+       CASE scope WHEN 'book' THEN 0 WHEN 'chapter' THEN 1 ELSE 2 END ASC,
+       updated_at DESC, created_at ASC`,
+    [bookId]
+  );
+  return rows.map(toBookNote);
+}
+
+export async function upsertBookNote(note: BookNote): Promise<void> {
+  const db = await getDb();
+  const now = note.updatedAt || Date.now();
+  const createdAt = note.createdAt || now;
+  await db.execute(
+    `INSERT INTO book_notes
+       (id, book_id, scope, toc_target, toc_label, title, content_md, created_at, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL)
+     ON CONFLICT(id) DO UPDATE SET
+       scope = excluded.scope,
+       toc_target = excluded.toc_target,
+       toc_label = excluded.toc_label,
+       title = excluded.title,
+       content_md = excluded.content_md,
+       updated_at = excluded.updated_at,
+       deleted_at = NULL`,
+    [
+      note.id,
+      note.bookId,
+      note.scope,
+      note.tocTarget ?? null,
+      note.tocLabel ?? null,
+      note.title,
+      note.contentMd,
+      createdAt,
+      now,
+    ]
+  );
+  emitLocalDataChange('content', note.bookId);
+}
+
+export async function deleteBookNote(bookId: string, noteId: string): Promise<void> {
+  const db = await getDb();
+  const now = Date.now();
+  await db.execute(
+    'UPDATE book_notes SET deleted_at = $1, updated_at = $1 WHERE id = $2 AND book_id = $3',
+    [now, noteId, bookId]
+  );
+  emitLocalDataChange('content', bookId);
 }
 
 export interface ReferencedImageRefs {

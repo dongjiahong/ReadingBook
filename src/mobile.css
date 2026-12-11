@@ -3279,3 +3279,77 @@
   }
 }
 
+/* ---------- Mobile Long-Form Book Notes Sheet ---------- */
+.mobile-topbar__notes-btn {
+  position: relative;
+}
+
+.mobile-topbar__notes-btn.is-active {
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.mobile-drawer-host.is-notes-sheet {
+  height: 86vh;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 16px);
+}
+
+.mobile-drawer-host.is-notes-sheet .notes-drawer.is-mobile {
+  position: static;
+  width: 100%;
+  height: 100%;
+  transform: none;
+  border-left: none;
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+.mobile-drawer-host .notes-detail__head {
+  padding: 12px 14px 10px;
+}
+
+.mobile-drawer-host .notes-detail__toolbar {
+  margin: 0 14px;
+  padding: 6px 0;
+  gap: 4px;
+}
+
+.mobile-drawer-host .notes-tool-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.mobile-drawer-host .notes-action-btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.mobile-drawer-host .notes-mode-btn {
+  width: 28px;
+  height: 24px;
+}
+
+.mobile-drawer-host .notes-detail__title-input {
+  font-size: 16px;
+}
+
+.mobile-drawer-host .notes-detail__editor {
+  font-size: 15px;
+  line-height: 1.75;
+  padding: 12px 14px 36px;
+}
+
+.mobile-drawer-host .notes-detail__preview-scroll {
+  padding: 12px 14px 36px;
+}
+
+.mobile-drawer-host .notes-detail__footer {
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-drawer-host .review-item__cite-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+

@@ -15,6 +15,7 @@ import {
   ListTree,
   Loader2,
   MessageSquarePlus,
+  NotebookPen,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -45,6 +46,9 @@ import type { PdfSource } from './components/PdfBookPane';
 const AnnotationDrawer = lazy(() =>
   import('./components/AnnotationDrawer').then((m) => ({ default: m.AnnotationDrawer }))
 );
+const BookNotesDrawer = lazy(() =>
+  import('./components/BookNotesDrawer').then((m) => ({ default: m.BookNotesDrawer }))
+);
 const GalleryModal = lazy(() =>
   import('./components/GalleryModal').then((m) => ({ default: m.GalleryModal }))
 );
@@ -67,6 +71,7 @@ import type {
   AnnotationCardItem,
   AnnotationStyle,
   BookAnchor,
+  BookNote,
   BookParagraph,
   BookRecord,
   CardEdge,
@@ -78,7 +83,13 @@ import type {
   TocEntry,
 } from './types';
 import { invoke } from '@tauri-apps/api/core';
-import { loadAnnotations, saveAnnotations } from './services/db';
+import {
+  deleteBookNote,
+  loadAnnotations,
+  loadBookNotes,
+  saveAnnotations,
+  upsertBookNote,
+} from './services/db';
 import {
   subscribeRemoteSyncUpdates,
   type SyncRuntimeSnapshot,
@@ -231,7 +242,10 @@ export default function ReaderView({
   const tocListRef = useRef<HTMLDivElement | null>(null);
   const tocRafRef = useRef<number | null>(null);
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [pendingNoteRef, setPendingNoteRef] = useState<{ token: string; nonce: number } | null>(null);
   const [drawerTagFilter, setDrawerTagFilter] = useState<string | null>(null);
+  const [bookNotes, setBookNotes] = useState<BookNote[]>([]);
   const [showGallery, setShowGallery] = useState(false);
   const [showTts, setShowTts] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -700,6 +714,27 @@ export default function ReaderView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleUndo, handleRedo]);
 
+  const handleUpsertBookNote = useCallback((note: BookNote) => {
+    setBookNotes((prev) => {
+      const exists = prev.some((n) => n.id === note.id);
+      return exists
+        ? prev.map((n) => (n.id === note.id ? note : n))
+        : [note, ...prev];
+    });
+    void upsertBookNote(note).catch((err) => console.warn('保存长文笔记失败', err));
+  }, []);
+
+  const handleDeleteBookNote = useCallback(
+    (noteId: string) => {
+      setBookNotes((prev) => prev.filter((n) => n.id !== noteId));
+      void deleteBookNote(book.id, noteId).catch((err) =>
+        console.warn('删除长文笔记失败', err)
+      );
+      showDesktopToast('已删除笔记');
+    },
+    [book.id, showDesktopToast]
+  );
+
   const handleExportMarkdown = useCallback(async () => {
     try {
       const res = await exportBookAnnotationsToMarkdown({
@@ -708,6 +743,7 @@ export default function ReaderView({
         cards,
         edges,
         paragraphs,
+        notes: bookNotes,
       });
       if (res.exported) {
         setExportNotice(
@@ -722,7 +758,7 @@ export default function ReaderView({
       setExportNotice('导出失败');
       window.setTimeout(() => setExportNotice(null), 2400);
     }
-  }, [bookTitle, book.title, anchors, cards, edges, paragraphs]);
+  }, [bookTitle, book.title, anchors, cards, edges, paragraphs, bookNotes]);
 
   const handleSearchSelect = useCallback(
     (action: SearchResultAction) => {
@@ -1073,14 +1109,58 @@ export default function ReaderView({
   }, [hiddenCardIds]);
 
   // 展开后卡片才重新挂载，滚动定位要等这一次提交完成后再做。
+  // 注意：左侧书页栏为 position: sticky，不能直接调用 scrollIntoView({ inline: 'center' })，
+  // 否则浏览器会把卡片往整屏中心滚动，导致卡片左移并被左侧书页栏遮挡。
   useEffect(() => {
     if (!revealCardId) return;
     const el = canvasRef.current?.querySelector<HTMLElement>(
       `[data-card-id="${revealCardId}"]`
     );
+    const scroller = unifiedScrollRef.current;
     setRevealCardId(null);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    if (!el || !scroller) return;
+
+    const scrollerRect = scroller.getBoundingClientRect();
+    const bookRect = bookStickyRef.current?.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+
+    const pad = 20;
+    const visibleLeft = (bookRect ? bookRect.right : scrollerRect.left) + pad;
+    const visibleRight = scrollerRect.right - pad;
+    const visibleTop = scrollerRect.top + pad;
+    const visibleBottom = scrollerRect.bottom - pad;
+
+    let nextLeft = scroller.scrollLeft;
+    if (elRect.left < visibleLeft) {
+      nextLeft = Math.max(0, scroller.scrollLeft + (elRect.left - visibleLeft));
+    } else if (elRect.right > visibleRight) {
+      const shiftRight = Math.min(
+        elRect.right - visibleRight,
+        Math.max(0, elRect.left - visibleLeft)
+      );
+      nextLeft = Math.max(0, scroller.scrollLeft + shiftRight);
+    }
+
+    let nextTop = scroller.scrollTop;
+    if (elRect.top < visibleTop) {
+      nextTop = Math.max(0, scroller.scrollTop + (elRect.top - visibleTop));
+    } else if (elRect.bottom > visibleBottom) {
+      const shiftDown = Math.min(
+        elRect.bottom - visibleBottom,
+        Math.max(0, elRect.top - visibleTop)
+      );
+      nextTop = Math.max(0, scroller.scrollTop + shiftDown);
+    }
+
+    if (
+      Math.abs(nextLeft - scroller.scrollLeft) > 1 ||
+      Math.abs(nextTop - scroller.scrollTop) > 1
+    ) {
+      scroller.scrollTo({
+        left: nextLeft,
+        top: nextTop,
+        behavior: 'smooth',
+      });
     }
   }, [revealCardId]);
 
@@ -1644,7 +1724,10 @@ export default function ReaderView({
           setToc(parsed.toc);
         }
 
-        const saved = await loadAnnotations(book.id);
+        const [saved, savedNotes] = await Promise.all([
+          loadAnnotations(book.id),
+          loadBookNotes(book.id).catch(() => [] as BookNote[]),
+        ]);
         if (cancelled) return;
         const restoredCards = saved ? await restoreThumbUrls(saved.cards) : [];
         if (cancelled) return;
@@ -1652,6 +1735,7 @@ export default function ReaderView({
         setAnchors(saved?.anchors ?? []);
         setCards(restoredCards);
         setEdges(saved?.edges ?? []);
+        setBookNotes(savedNotes);
         pendingInitialAlignRef.current = restoredCards.some((c) => Boolean(c.anchorId));
         setActiveAnchorId(null);
         setSelectedCardId(null);
@@ -2063,6 +2147,11 @@ export default function ReaderView({
           setEdges(saved?.edges ?? []);
           setTimeout(bumpSync, 80);
         });
+      }
+      if (match.notesChanged) {
+        void loadBookNotes(book.id)
+          .then((savedNotes) => setBookNotes(savedNotes))
+          .catch(() => {});
       }
       if (
         match.progressChanged &&
@@ -2892,6 +2981,14 @@ export default function ReaderView({
         },
       },
       {
+        id: 'toggle-book-notes',
+        label: '打开 / 关闭右侧书本笔记抽屉',
+        keywords: 'notes summary markdown 长文 笔记 总结 章节 全书 便签',
+        run: () => {
+          setShowNotesDrawer((v) => !v);
+        },
+      },
+      {
         id: 'open-gallery',
         label: '打开图卡复盘画廊与闪卡模式',
         keywords: 'gallery flashcard image 图卡 画廊 闪卡',
@@ -3056,7 +3153,7 @@ export default function ReaderView({
               title="批注复盘列表（按颜色与附图筛选）"
               onClick={() => {
                 setShowToc(false);
-                setShowReviewDrawer((visible) => !visible);
+                setShowReviewDrawer((v) => !v);
               }}
             >
               <Bookmark size={14} />
@@ -3210,6 +3307,18 @@ export default function ReaderView({
 
           <button
             type="button"
+            className={`topbar__icon-btn topbar__notes-btn ${showNotesDrawer ? 'is-active' : ''}`}
+            title="书本笔记抽屉（全书总览 / 章节总结 / 专题便签）"
+            onClick={() => setShowNotesDrawer((v) => !v)}
+          >
+            <NotebookPen size={15} />
+            {bookNotes.length > 0 && (
+              <span className="topbar__notes-dot" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
             className={`topbar__icon-btn ${focusMode ? 'is-active' : ''}`}
             title={focusMode ? '退出专注阅读，展开右侧批注画布' : '专注阅读模式（隐藏右侧画布居中阅读）'}
             onClick={() => {
@@ -3288,6 +3397,10 @@ export default function ReaderView({
             paragraphs={paragraphs}
             toc={toc}
             initialTagFilter={drawerTagFilter}
+            onCiteToNote={(token) => {
+              setPendingNoteRef({ token, nonce: Date.now() });
+              setShowNotesDrawer(true);
+            }}
             onClose={() => {
               setShowReviewDrawer(false);
               setDrawerTagFilter(null);
@@ -3625,6 +3738,47 @@ export default function ReaderView({
             <RotateCcw size={15} />
           </button>
         </div>
+
+        {/* Right-Side Slide-Out Book Notes Drawer (with attached left-edge pull tab) */}
+        <Suspense fallback={null}>
+          <BookNotesDrawer
+            open={showNotesDrawer}
+            bookId={book.id}
+            bookTitle={bookTitle || book.title}
+            notes={bookNotes}
+            toc={toc}
+            activeTocEntry={activeTocIndex >= 0 ? toc[activeTocIndex] ?? null : null}
+            paragraphs={paragraphs}
+            anchors={anchors}
+            cards={cards}
+            edges={edges}
+            pendingInsertRef={pendingNoteRef}
+            onPendingInsertConsumed={() => setPendingNoteRef(null)}
+            onUpsertNote={handleUpsertBookNote}
+            onDeleteNote={handleDeleteBookNote}
+            onJumpRef={(ref) => {
+              if (ref.kind === 'card') {
+                const card = cards.find((c) => c.id === ref.id);
+                handleSearchSelect({
+                  kind: 'card',
+                  cardId: ref.id,
+                  anchorId: card?.anchorId,
+                });
+              } else if (ref.kind === 'para') {
+                handleSearchSelect({ kind: 'paragraph', paragraphId: ref.id });
+              } else {
+                handleSearchSelect({ kind: 'anchor', anchorId: ref.id });
+              }
+            }}
+            onTagClick={(tag) => {
+              setShowToc(false);
+              setDrawerTagFilter(tag);
+              setShowReviewDrawer(true);
+            }}
+            onOpen={() => setShowNotesDrawer(true)}
+            onClose={() => setShowNotesDrawer(false)}
+          />
+        </Suspense>
       </div>
 
       {/* 基础标注（仅高亮/划线）的快捷管理条：换色 / 切换样式 / 升级为批注卡 / 复制 / 删除 */}

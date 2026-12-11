@@ -8,6 +8,7 @@ import {
   ListTree,
   Loader2,
   MessageSquarePlus,
+  NotebookPen,
   Pencil,
   Search,
   Settings,
@@ -24,6 +25,9 @@ import { SyncStatusBadge } from './components/SyncStatusBadge';
 
 const AnnotationDrawer = lazy(() =>
   import('./components/AnnotationDrawer').then((m) => ({ default: m.AnnotationDrawer }))
+);
+const BookNotesDrawer = lazy(() =>
+  import('./components/BookNotesDrawer').then((m) => ({ default: m.BookNotesDrawer }))
 );
 const GalleryModal = lazy(() =>
   import('./components/GalleryModal').then((m) => ({ default: m.GalleryModal }))
@@ -42,7 +46,13 @@ const SearchModal = lazy(() =>
 const TtsPlayerBar = lazy(() =>
   import('./components/TtsPlayerBar').then((m) => ({ default: m.TtsPlayerBar }))
 );
-import { loadAnnotations, saveAnnotations } from './services/db';
+import {
+  deleteBookNote,
+  loadAnnotations,
+  loadBookNotes,
+  saveAnnotations,
+  upsertBookNote,
+} from './services/db';
 import {
   subscribeRemoteSyncUpdates,
   type SyncRuntimeSnapshot,
@@ -52,6 +62,7 @@ import type {
   AnnotationCardItem,
   AnnotationStyle,
   BookAnchor,
+  BookNote,
   BookParagraph,
   BookRecord,
   CardEdge,
@@ -177,6 +188,7 @@ export default function MobileReaderView({
   const [anchors, setAnchors] = useState<BookAnchor[]>([]);
   const [cards, setCards] = useState<AnnotationCardItem[]>([]);
   const [edges, setEdges] = useState<CardEdge[]>([]);
+  const [bookNotes, setBookNotes] = useState<BookNote[]>([]);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
 
@@ -189,6 +201,8 @@ export default function MobileReaderView({
   const tocListRef = useRef<HTMLDivElement | null>(null);
   const tocRafRef = useRef<number | null>(null);
   const [showReviewDrawer, setShowReviewDrawer] = useState(false);
+  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
+  const [pendingNoteRef, setPendingNoteRef] = useState<{ token: string; nonce: number } | null>(null);
   const [showGallery, setShowGallery] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showTts, setShowTts] = useState(false);
@@ -243,10 +257,18 @@ export default function MobileReaderView({
   }, [showTts, docFormat, pdfSource, book.id]);
 
   useEffect(() => {
-    if (showToc || showReviewDrawer || showGallery || showSearch || cropMode || sheetAnchorId !== null) {
+    if (
+      showToc ||
+      showReviewDrawer ||
+      showNotesDrawer ||
+      showGallery ||
+      showSearch ||
+      cropMode ||
+      sheetAnchorId !== null
+    ) {
       setChromeHidden(false);
     }
-  }, [showToc, showReviewDrawer, showGallery, showSearch, cropMode, sheetAnchorId]);
+  }, [showToc, showReviewDrawer, showNotesDrawer, showGallery, showSearch, cropMode, sheetAnchorId]);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -358,6 +380,7 @@ export default function MobileReaderView({
   });
   useBackHandler(showToc, () => setShowToc(false));
   useBackHandler(showReviewDrawer, () => setShowReviewDrawer(false));
+  useBackHandler(showNotesDrawer, () => setShowNotesDrawer(false));
   useBackHandler(showSearch, () => setShowSearch(false));
   useBackHandler(sheetAnchorId !== null, () => setSheetAnchorId(null));
   useBackHandler(previewImage !== null, closePreview);
@@ -429,7 +452,10 @@ export default function MobileReaderView({
           setToc(parsed.toc);
         }
 
-        const saved = await loadAnnotations(book.id);
+        const [saved, savedNotes] = await Promise.all([
+          loadAnnotations(book.id),
+          loadBookNotes(book.id).catch(() => [] as BookNote[]),
+        ]);
         if (cancelled) return;
         const restoredCards = saved ? await restoreThumbUrls(saved.cards) : [];
         if (cancelled) return;
@@ -437,6 +463,7 @@ export default function MobileReaderView({
         setAnchors(saved?.anchors ?? []);
         setCards(restoredCards);
         setEdges(saved?.edges ?? []);
+        setBookNotes(savedNotes);
         setLoadError(null);
       } catch (err) {
         if (!cancelled) {
@@ -549,6 +576,11 @@ export default function MobileReaderView({
           setCards(restoredCards);
           setEdges(saved?.edges ?? []);
         });
+      }
+      if (match.notesChanged) {
+        void loadBookNotes(book.id)
+          .then((savedNotes) => setBookNotes(savedNotes))
+          .catch(() => {});
       }
       if (
         match.progressChanged &&
@@ -1258,6 +1290,7 @@ export default function MobileReaderView({
   const handleSearchSelect = useCallback(
     (action: SearchResultAction) => {
       setShowReviewDrawer(false);
+      setShowNotesDrawer(false);
       setShowSearch(false);
       if (action.kind === 'command') {
         action.run();
@@ -1370,6 +1403,19 @@ export default function MobileReaderView({
           </div>
         </div>
 
+        <button
+          type="button"
+          className={`mobile-topbar__btn mobile-topbar__notes-btn ${showNotesDrawer ? 'is-active' : ''}`}
+          title="读书笔记"
+          onClick={() => {
+            setShowToc(false);
+            setShowReviewDrawer(false);
+            setShowNotesDrawer((v) => !v);
+          }}
+        >
+          <NotebookPen size={17} />
+          {bookNotes.length > 0 && <span className="topbar__notes-dot" />}
+        </button>
         <button
           type="button"
           className="mobile-topbar__btn"
@@ -1731,9 +1777,75 @@ export default function MobileReaderView({
                 anchors={anchors}
                 cards={cards}
                 paragraphs={paragraphs}
-                toc={toc}
                 onClose={() => setShowReviewDrawer(false)}
                 onSelect={handleSearchSelect}
+                onCiteToNote={(token) => {
+                  setShowReviewDrawer(false);
+                  setShowNotesDrawer(true);
+                  setPendingNoteRef({ token, nonce: Date.now() });
+                }}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+
+      {showNotesDrawer && (
+        <div
+          className="mobile-sheet-backdrop"
+          onClick={() => setShowNotesDrawer(false)}
+        >
+          <div
+            className="mobile-drawer-host is-notes-sheet"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Suspense fallback={null}>
+              <BookNotesDrawer
+                open={showNotesDrawer}
+                bookId={book.id}
+                bookTitle={bookTitle || book.title}
+                notes={bookNotes}
+                toc={toc}
+                activeTocEntry={activeTocIndex >= 0 ? toc[activeTocIndex] ?? null : null}
+                paragraphs={paragraphs}
+                anchors={anchors}
+                cards={cards}
+                edges={edges}
+                isMobile={true}
+                pendingInsertRef={pendingNoteRef}
+                onPendingInsertConsumed={() => setPendingNoteRef(null)}
+                onUpsertNote={(note) => {
+                  setBookNotes((prev) => {
+                    const exists = prev.some((n) => n.id === note.id);
+                    return exists
+                      ? prev.map((n) => (n.id === note.id ? note : n))
+                      : [note, ...prev];
+                  });
+                  void upsertBookNote(note).catch(() => {});
+                }}
+                onDeleteNote={(noteId) => {
+                  setBookNotes((prev) => prev.filter((n) => n.id !== noteId));
+                  void deleteBookNote(book.id, noteId).catch(() => {});
+                  showToast('已删除笔记');
+                }}
+                onJumpRef={(ref) => {
+                  setShowNotesDrawer(false);
+                  if (ref.kind === 'anchor') {
+                    setActiveAnchorId(ref.id);
+                    scrollToSelector(`[data-anchor-id="${ref.id}"]`);
+                    setSheetAnchorId(ref.id);
+                  } else if (ref.kind === 'para') {
+                    scrollToSelector(`[data-paragraph-id="${ref.id}"]`);
+                  } else {
+                    const linked = anchors.find((a) => a.targetNodeId === ref.id);
+                    if (linked) {
+                      setActiveAnchorId(linked.id);
+                      scrollToSelector(`[data-anchor-id="${linked.id}"]`);
+                      setSheetAnchorId(linked.id);
+                    }
+                  }
+                }}
+                onClose={() => setShowNotesDrawer(false)}
               />
             </Suspense>
           </div>

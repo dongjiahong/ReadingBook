@@ -5,10 +5,12 @@ import { isDesktop } from '../services/library';
 import type {
   AnnotationCardItem,
   BookAnchor,
+  BookNote,
   BookParagraph,
   CardEdge,
   CardImage,
 } from '../types';
+import { stripNoteRefTokensForExport } from './noteMarkdown';
 
 interface ExportOptions {
   bookTitle: string;
@@ -16,6 +18,7 @@ interface ExportOptions {
   cards: AnnotationCardItem[];
   edges: CardEdge[];
   paragraphs: BookParagraph[];
+  notes?: BookNote[];
 }
 
 function sanitizeFileName(name: string): string {
@@ -33,6 +36,7 @@ export async function buildBookAnnotationsMarkdown({
   cards,
   edges,
   paragraphs,
+  notes = [],
 }: ExportOptions): Promise<{ markdown: string; imageRelPaths: string[] }> {
   const imageRelPathSet = new Set<string>();
   const paraOrder = new Map<string, number>();
@@ -63,7 +67,24 @@ export async function buildBookAnnotationsMarkdown({
   lines.push(`- 导出时间：${dateStr}`);
   lines.push(`- 书页标注：${anchors.length} 处`);
   lines.push(`- 批注卡片：${cards.length} 张`);
+  if (notes.length > 0) {
+    lines.push(`- 长文笔记：${notes.length} 篇`);
+  }
   lines.push('');
+
+  const nonEmptyNotes = notes.filter((n) => n.contentMd.trim().length > 0);
+  if (nonEmptyNotes.length > 0) {
+    lines.push('## 长文笔记（全书与章节总结）');
+    lines.push('');
+    for (const note of nonEmptyNotes) {
+      const scopeTag =
+        note.scope === 'book' ? '全书' : note.scope === 'chapter' ? '章节' : '专题';
+      lines.push(`### [${scopeTag}] ${note.title || '未命名笔记'}`);
+      lines.push('');
+      lines.push(stripNoteRefTokensForExport(note.contentMd.trim()));
+      lines.push('');
+    }
+  }
 
   const visited = new Set<string>();
 
