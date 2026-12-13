@@ -3,6 +3,8 @@ import {
   ArrowRight,
   BookOpen,
   FolderOpen,
+  LayoutGrid,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -20,6 +22,35 @@ import type { BookRecord } from '../types';
 import { SyncStatusBadge } from './SyncStatusBadge';
 
 type ShelfSortKey = 'recent' | 'progress' | 'notes';
+type ShelfViewMode = 'grid' | 'table';
+
+const SHELF_VIEW_STORAGE_KEY = 'readingbook.shelfViewMode';
+
+function loadShelfViewMode(): ShelfViewMode {
+  try {
+    const raw = window.localStorage.getItem(SHELF_VIEW_STORAGE_KEY);
+    if (raw === 'table' || raw === 'grid') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'grid';
+}
+
+function formatLastOpened(ts: number | null): string {
+  if (!ts) return '未读';
+  const now = new Date();
+  const d = new Date(ts);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfTarget) / 86_400_000);
+  if (diffDays <= 0) return '今天';
+  if (diffDays === 1) return '昨天';
+  if (diffDays < 7) return `${diffDays} 天前`;
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  if (d.getFullYear() === now.getFullYear()) return `${mm}-${dd}`;
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
 
 const PROCEDURAL_COVERS: { bg: string; fg: string; accent: string }[] = [
   { bg: 'linear-gradient(155deg, #2b3a4a 0%, #1c2733 100%)', fg: '#f3f6fa', accent: 'rgba(147, 197, 253, 0.35)' },
@@ -82,7 +113,17 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   const [statsByBook, setStatsByBook] = useState<Record<string, BookStats>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<ShelfSortKey>('recent');
+  const [viewMode, setViewMode] = useState<ShelfViewMode>(loadShelfViewMode);
   const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
+
+  const handleViewModeChange = (mode: ShelfViewMode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(SHELF_VIEW_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
@@ -269,34 +310,96 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                   </button>
                 ))}
               </div>
+              <div className="shelf__view-toggle" role="group" aria-label="展示方式">
+                <button
+                  type="button"
+                  className={`shelf__view-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
+                  title="网格视图"
+                  aria-label="网格视图"
+                  aria-pressed={viewMode === 'grid'}
+                  onClick={() => handleViewModeChange('grid')}
+                >
+                  <LayoutGrid size={13} strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  className={`shelf__view-btn ${viewMode === 'table' ? 'is-active' : ''}`}
+                  title="表格视图"
+                  aria-label="表格视图"
+                  aria-pressed={viewMode === 'table'}
+                  onClick={() => handleViewModeChange('table')}
+                >
+                  <List size={13} strokeWidth={1.75} />
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        <div className="shelf__grid">
-          {filteredBooks.map((book) => (
-            <BookCard
-              key={book.id}
-              book={book}
-              stats={statsByBook[book.id]}
-              onOpen={() => onOpen(book)}
-              onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
-              onRevealInFolder={onRevealInFolder}
-              onDelete={onDelete}
-            />
-          ))}
-          {desktop && !searchQuery.trim() && (
-            <button
-              type="button"
-              className="shelf__add-tile"
-              onClick={onImport}
-              disabled={importing}
-            >
-              <Plus size={20} />
-              <span>导入 EPUB / PDF</span>
-            </button>
-          )}
-        </div>
+        {viewMode === 'grid' ? (
+          <div className="shelf__grid">
+            {filteredBooks.map((book) => (
+              <BookCard
+                key={book.id}
+                book={book}
+                stats={statsByBook[book.id]}
+                onOpen={() => onOpen(book)}
+                onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                onRevealInFolder={onRevealInFolder}
+                onDelete={onDelete}
+              />
+            ))}
+            {desktop && !searchQuery.trim() && (
+              <button
+                type="button"
+                className="shelf__add-tile"
+                onClick={onImport}
+                disabled={importing}
+              >
+                <Plus size={20} />
+                <span>导入 EPUB / PDF</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          (filteredBooks.length > 0 || (desktop && !searchQuery.trim())) && (
+            <div className="shelf-table" role="table" aria-label="书籍列表">
+              <div className="shelf-table__head" role="row">
+                <div className="shelf-table__th is-title" role="columnheader">书名</div>
+                <div className="shelf-table__th is-author" role="columnheader">作者</div>
+                <div className="shelf-table__th is-format" role="columnheader">格式</div>
+                <div className="shelf-table__th is-progress" role="columnheader">阅读进度</div>
+                <div className="shelf-table__th is-notes" role="columnheader">笔记</div>
+                <div className="shelf-table__th is-recent" role="columnheader">最近阅读</div>
+                <div className="shelf-table__th is-actions" role="columnheader" aria-label="操作" />
+              </div>
+              <div className="shelf-table__body" role="rowgroup">
+                {filteredBooks.map((book) => (
+                  <BookTableRow
+                    key={book.id}
+                    book={book}
+                    stats={statsByBook[book.id]}
+                    onOpen={() => onOpen(book)}
+                    onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                    onRevealInFolder={onRevealInFolder}
+                    onDelete={onDelete}
+                  />
+                ))}
+                {desktop && !searchQuery.trim() && (
+                  <button
+                    type="button"
+                    className="shelf-table__add"
+                    onClick={onImport}
+                    disabled={importing}
+                  >
+                    <Plus size={14} strokeWidth={1.75} />
+                    <span>导入 EPUB / PDF</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        )}
 
         {books.length > 0 && filteredBooks.length === 0 && (
           <p className="shelf__hint">没有找到匹配「{searchQuery.trim()}」的书籍。</p>
@@ -629,6 +732,172 @@ const BookCard: React.FC<BookCardProps> = ({
         <div className="book-card__meta">
           {percent > 0 ? `已读 ${percent}%` : '尚未开始'}
           {stats && stats.cards > 0 ? ` · ${stats.cards} 笔记` : ''}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const BookTableRow: React.FC<BookCardProps> = ({
+  book,
+  stats,
+  onOpen,
+  onEditMeta,
+  onRevealInFolder,
+  onDelete,
+}) => {
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (book.coverPath) {
+      void getCoverUrl(book)
+        .then((url) => {
+          if (alive) setCoverUrl(url);
+        })
+        .catch(() => {});
+    } else {
+      setCoverUrl(null);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [book.id, book.coverPath]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.shelf-table__menu-wrap')) return;
+      setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
+
+  const percent = Math.round((book.progress ?? 0) * 100);
+  const noteCount = stats?.cards ?? 0;
+
+  return (
+    <div
+      className="shelf-table__row"
+      role="row"
+      tabIndex={0}
+      onClick={onOpen}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenuOpen(true);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <div className="shelf-table__cell is-title" role="cell">
+        <div className="shelf-table__thumb">
+          {coverUrl ? (
+            <img src={coverUrl} alt={`${book.title} 封面`} loading="lazy" />
+          ) : (
+            <ProceduralCover book={book} compact />
+          )}
+        </div>
+        <div className="shelf-table__title-group">
+          <span className="shelf-table__title" title={book.title}>
+            {book.title}
+          </span>
+          <span className="shelf-table__mobile-sub">
+            {book.author || '未知作者'} · {book.format.toUpperCase()}
+          </span>
+        </div>
+      </div>
+
+      <div className="shelf-table__cell is-author" role="cell" title={book.author || '未知作者'}>
+        {book.author || '未知作者'}
+      </div>
+
+      <div className="shelf-table__cell is-format" role="cell">
+        <span className="shelf-table__format">{book.format.toUpperCase()}</span>
+      </div>
+
+      <div className="shelf-table__cell is-progress" role="cell">
+        <div className="shelf-table__progress-bar">
+          <span style={{ width: `${Math.min(100, percent)}%` }} />
+        </div>
+        <span className="shelf-table__progress-val">
+          {percent > 0 ? `${percent}%` : '未开始'}
+        </span>
+      </div>
+
+      <div className="shelf-table__cell is-notes" role="cell">
+        {noteCount > 0 ? `${noteCount}` : '—'}
+      </div>
+
+      <div className="shelf-table__cell is-recent" role="cell">
+        {formatLastOpened(book.lastOpenedAt)}
+      </div>
+
+      <div
+        className="shelf-table__cell is-actions"
+        role="cell"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={`shelf-table__menu-wrap ${menuOpen ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="shelf-table__more"
+            title="管理书籍"
+            aria-label="管理书籍"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((v) => !v);
+            }}
+          >
+            <MoreHorizontal size={14} strokeWidth={1.75} />
+          </button>
+          {menuOpen && (
+            <div className="book-card__menu" role="menu">
+              {onEditMeta && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onEditMeta();
+                  }}
+                >
+                  <Pencil size={12} />
+                  <span>编辑信息</span>
+                </button>
+              )}
+              {onRevealInFolder && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRevealInFolder(book);
+                  }}
+                >
+                  <FolderOpen size={12} />
+                  <span>在文件夹中打开</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="book-card__menu-item is-danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(book);
+                }}
+              >
+                <Trash2 size={12} />
+                <span>移除书籍</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
