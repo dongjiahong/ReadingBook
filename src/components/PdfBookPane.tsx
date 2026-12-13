@@ -112,6 +112,7 @@ interface PdfBookPaneProps {
   onClickAnchor: (anchor: BookAnchor, point?: { x: number; y: number }) => void;
   onPreviewImage: (blob: Blob, alt: string) => void;
   onOutline?: (entries: TocEntry[]) => void;
+  onPagesReady?: (pageCount: number) => void;
 }
 
 export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane({
@@ -134,6 +135,7 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
   onClickAnchor,
   onPreviewImage,
   onOutline,
+  onPagesReady,
 }) {
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pageNumbers, setPageNumbers] = useState<number[]>([]);
@@ -282,6 +284,12 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
       }
     };
   }, [source]);
+
+  useEffect(() => {
+    if (pageNumbers.length > 0 && onPagesReady) {
+      onPagesReady(pageNumbers.length);
+    }
+  }, [pageNumbers, onPagesReady]);
 
   const readPdfSelectionDraft = useCallback(() => {
     if (cropMode) return;

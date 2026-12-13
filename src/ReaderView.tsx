@@ -175,7 +175,7 @@ interface ReaderViewProps {
   onOpenSettings: () => void;
   onOpenSync?: () => void;
   onSettingsChange: (patch: Partial<ReaderSettings>) => void;
-  onProgress: (bookId: string, progress: number, locator: string) => void;
+  onProgress: (bookId: string, progress: number, locator: string, immediate?: boolean) => void;
 }
 
 export default function ReaderView({
@@ -236,6 +236,7 @@ export default function ReaderView({
   const [bookWidth, setBookWidth] = useState<number>(settings.bookWidth);
   const [isResizing, setIsResizing] = useState(false);
   const [docReady, setDocReady] = useState(false);
+  const [pdfPagesReady, setPdfPagesReady] = useState(false);
   const [toc, setToc] = useState<TocEntry[]>([]);
   const [showToc, setShowToc] = useState(false);
   const [activeTocIndex, setActiveTocIndex] = useState<number>(-1);
@@ -1687,6 +1688,7 @@ export default function ReaderView({
       lastProgressRef.current = null;
       restoreScrollRef.current = parseLocator(book.locator);
       setDocReady(false);
+      setPdfPagesReady(false);
       setShowToc(false);
 
       try {
@@ -1765,48 +1767,64 @@ export default function ReaderView({
     return map;
   }, [paragraphs]);
 
-  const applySavedLocator = useCallback((target: SavedLocator | null) => {
-    const el = unifiedScrollRef.current;
-    if (!el) return;
-    if (!target) {
-      el.scrollLeft = 0;
-      return;
-    }
-    const bookEl = bookStickyRef.current;
-    let positionedByAnchor = false;
-    if (bookEl && target.paragraphId) {
-      const node = bookEl.querySelector<HTMLElement>(
-        `[data-paragraph-id="${target.paragraphId}"]`
-      );
-      if (node) {
-        const offset =
-          node.getBoundingClientRect().top - el.getBoundingClientRect().top;
-        el.scrollTop = Math.max(0, el.scrollTop + offset - (target.offsetY ?? 0));
-        positionedByAnchor = true;
+  const applySavedLocator = useCallback(
+    (target: SavedLocator | null, fallbackProgress?: number) => {
+      const el = unifiedScrollRef.current;
+      if (!el) return;
+      if (!target) {
+        if (fallbackProgress && fallbackProgress > 0) {
+          const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+          if (maxScroll > 0) {
+            el.scrollTop = Math.round(maxScroll * Math.min(1, fallbackProgress));
+          }
+        }
+        el.scrollLeft = 0;
+        return;
       }
-    } else if (bookEl && target.pdfPage) {
-      const pageNode = bookEl.querySelector<HTMLElement>(
-        `[data-pdf-page="${target.pdfPage}"]`
-      );
-      if (pageNode) {
-        const offset =
-          pageNode.getBoundingClientRect().top - el.getBoundingClientRect().top;
-        el.scrollTop = Math.max(0, el.scrollTop + offset - (target.offsetY ?? 0));
-        positionedByAnchor = true;
+      const bookEl = bookStickyRef.current;
+      let positionedByAnchor = false;
+      if (bookEl && target.paragraphId) {
+        const node = bookEl.querySelector<HTMLElement>(
+          `[data-paragraph-id="${target.paragraphId}"]`
+        );
+        if (node) {
+          const offset =
+            node.getBoundingClientRect().top - el.getBoundingClientRect().top;
+          el.scrollTop = Math.max(0, el.scrollTop + offset - (target.offsetY ?? 0));
+          positionedByAnchor = true;
+        }
+      } else if (bookEl && target.pdfPage) {
+        const pageNode = bookEl.querySelector<HTMLElement>(
+          `[data-pdf-page="${target.pdfPage}"]`
+        );
+        if (pageNode) {
+          const offset =
+            pageNode.getBoundingClientRect().top - el.getBoundingClientRect().top;
+          el.scrollTop = Math.max(0, el.scrollTop + offset - (target.offsetY ?? 0));
+          positionedByAnchor = true;
+        }
       }
-    }
-    if (!positionedByAnchor) {
-      el.scrollTop = target.top;
-    }
-    const minCardX = cardsRef.current.reduce(
-      (min, card) => Math.min(min, card.x),
-      Number.POSITIVE_INFINITY
-    );
-    const maxLeft = Number.isFinite(minCardX)
-      ? Math.max(0, minCardX - 16)
-      : target.left;
-    el.scrollLeft = Math.min(target.left, maxLeft);
-  }, []);
+      if (!positionedByAnchor) {
+        if (target.top > 0) {
+          el.scrollTop = target.top;
+        } else if (fallbackProgress && fallbackProgress > 0) {
+          const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+          if (maxScroll > 0) {
+            el.scrollTop = Math.round(maxScroll * Math.min(1, fallbackProgress));
+          }
+        }
+      }
+      const minCardX = cardsRef.current.reduce(
+        (min, card) => Math.min(min, card.x),
+        Number.POSITIVE_INFINITY
+      );
+      const maxLeft = Number.isFinite(minCardX)
+        ? Math.max(0, minCardX - 16)
+        : target.left;
+      el.scrollLeft = Math.min(target.left, maxLeft);
+    },
+    []
+  );
 
   // 按每个锚点卡片的相对偏移（anchorOffsetY）平滑跟随书页变化，并在移位后做同列防重叠保护。
   const realignDriftedCardsIfNeeded = useCallback(() => {
@@ -2052,8 +2070,10 @@ export default function ReaderView({
   }, [book.id]);
 
   // Restore the reading position once layout has settled, and auto-align drifted cards on open.
+  // For PDFs, wait until PdfBookPane has loaded and mounted [data-pdf-page] placeholders.
   useEffect(() => {
     if (!docReady) return;
+    if (docFormat === 'pdf' && !pdfPagesReady) return;
     const target = restoreScrollRef.current;
     restoreScrollRef.current = null;
     activeRestoreTargetRef.current = target;
@@ -2071,7 +2091,7 @@ export default function ReaderView({
 
     const apply = () => {
       if (userInteractedAfterOpenRef.current) return;
-      applySavedLocator(target);
+      applySavedLocator(target, book.progress);
       if (pendingInitialAlignRef.current) {
         pendingInitialAlignRef.current = false;
         realignDriftedCardsIfNeeded();
@@ -2087,7 +2107,35 @@ export default function ReaderView({
       el.removeEventListener('wheel', markUserInteracted);
       el.removeEventListener('pointerdown', markUserInteracted);
     };
-  }, [docReady, book.progress, applySavedLocator, realignDriftedCardsIfNeeded, bumpSync]);
+  }, [
+    docReady,
+    docFormat,
+    pdfPagesReady,
+    book.progress,
+    applySavedLocator,
+    realignDriftedCardsIfNeeded,
+    bumpSync,
+  ]);
+
+  const handlePdfPagesReady = useCallback(() => {
+    bookNodesCacheRef.current = null;
+    setPdfPagesReady(true);
+  }, []);
+
+  const handlePdfPageRendered = useCallback(() => {
+    bumpSync();
+    if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
+      if (imageAlignTimerRef.current) window.clearTimeout(imageAlignTimerRef.current);
+      imageAlignTimerRef.current = window.setTimeout(() => {
+        imageAlignTimerRef.current = null;
+        if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
+          applySavedLocator(activeRestoreTargetRef.current, book.progress);
+        }
+        realignDriftedCardsIfNeeded();
+        bumpSync();
+      }, 120);
+    }
+  }, [applySavedLocator, book.progress, bumpSync, realignDriftedCardsIfNeeded]);
 
   const flushAnnotationsNow = useCallback(() => {
     if (saveTimerRef.current) {
@@ -2338,6 +2386,9 @@ export default function ReaderView({
     let ratio = fallbackRatio;
 
     const nodes = getCachedBookNodes();
+    if (docFormat === 'pdf' && nodes.length === 0) {
+      return null;
+    }
     if (nodes.length > 0 && docFormat === 'epub') {
       const hit = findFirstVisibleIndex(nodes, scrollerRect.top + 8);
       if (hit >= 0) {
@@ -2404,16 +2455,22 @@ export default function ReaderView({
     }, 350);
   }, [book.id, bumpSync, computeReadingSnapshot, onProgress, syncActiveTocIndex]);
 
-  // Flush the pending reading position when leaving the book.
+  // Flush the pending reading position immediately when leaving the book.
   useEffect(() => {
     return () => {
-      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      const hadPending = progressTimerRef.current !== null;
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
       if (tocRafRef.current !== null) window.clearTimeout(tocRafRef.current);
-      const last = lastProgressRef.current;
-      if (!last) return;
-      onProgress(book.id, last.progress, last.locator);
+      const finalSnap = hadPending
+        ? computeReadingSnapshot() ?? lastProgressRef.current
+        : lastProgressRef.current;
+      if (!finalSnap) return;
+      onProgress(book.id, finalSnap.progress, finalSnap.locator, true);
     };
-  }, [book.id, onProgress]);
+  }, [book.id, onProgress, computeReadingSnapshot]);
 
   const spawnCardForAnchor = useCallback(
     (
@@ -3453,7 +3510,8 @@ export default function ReaderView({
                     onExitCropMode={() => setPdfCropMode(false)}
                     scrollContainerRef={unifiedScrollRef}
                     onScroll={handleScroll}
-                    onPageRendered={bumpSync}
+                    onPagesReady={handlePdfPagesReady}
+                    onPageRendered={handlePdfPageRendered}
                     onCreatePdfAnnotation={handleCreatePdfAnnotation}
                     onCreatePdfCropCard={handleCreatePdfCropCard}
                     onClickAnchor={handleClickBookAnchor}

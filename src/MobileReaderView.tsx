@@ -132,7 +132,7 @@ interface MobileReaderViewProps {
   onSwitchBook?: (bookId: string, jump?: { cardId?: string; anchorId?: string }) => void;
   onOpenSettings: () => void;
   onOpenSync?: () => void;
-  onProgress: (bookId: string, progress: number, locator: string) => void;
+  onProgress: (bookId: string, progress: number, locator: string, immediate?: boolean) => void;
 }
 
 export default function MobileReaderView({
@@ -153,6 +153,9 @@ export default function MobileReaderView({
   const lastProgressRef = useRef<{ progress: number; locator: string } | null>(null);
   const hydratedRef = useRef(false);
   const restoreScrollRef = useRef<SavedLocator | null>(null);
+  const activeRestoreTargetRef = useRef<SavedLocator | null>(null);
+  const userInteractedAfterOpenRef = useRef(false);
+  const pdfRestoreTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const suppressNextSaveRef = useRef(false);
@@ -167,6 +170,7 @@ export default function MobileReaderView({
   }>({ bookId: book.id, anchors: [], cards: [], edges: [] });
 
   const [docReady, setDocReady] = useState(false);
+  const [pdfPagesReady, setPdfPagesReady] = useState(false);
   const [docFormat, setDocFormat] = useState<DocFormat>('epub');
   const [bookTitle, setBookTitle] = useState(book.title);
   const [paragraphs, setParagraphs] = useState<BookParagraph[]>([]);
@@ -419,6 +423,7 @@ export default function MobileReaderView({
       lastProgressRef.current = null;
       restoreScrollRef.current = parseLocator(book.locator);
       setDocReady(false);
+      setPdfPagesReady(false);
       setShowToc(false);
       setSheetAnchorId(null);
 
@@ -482,16 +487,20 @@ export default function MobileReaderView({
     };
   }, [book]);
 
-  // Restore scroll position
-  useEffect(() => {
-    if (!docReady) return;
-    const target = restoreScrollRef.current;
-    restoreScrollRef.current = null;
-    const scroller = scrollRef.current;
-    const host = contentHostRef.current;
-    if (!scroller || !target) return;
-
-    const apply = () => {
+  const applySavedLocator = useCallback(
+    (target: SavedLocator | null, fallbackProgress?: number) => {
+      const scroller = scrollRef.current;
+      const host = contentHostRef.current;
+      if (!scroller) return;
+      if (!target) {
+        if (fallbackProgress && fallbackProgress > 0) {
+          const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+          if (maxScroll > 0) {
+            scroller.scrollTop = Math.round(maxScroll * Math.min(1, fallbackProgress));
+          }
+        }
+        return;
+      }
       if (host && target.paragraphId) {
         const node = host.querySelector<HTMLElement>(
           `[data-paragraph-id="${target.paragraphId}"]`
@@ -519,15 +528,71 @@ export default function MobileReaderView({
           return;
         }
       }
-      scroller.scrollTop = target.top;
+      if (target.top > 0) {
+        scroller.scrollTop = target.top;
+      } else if (fallbackProgress && fallbackProgress > 0) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxScroll > 0) {
+          scroller.scrollTop = Math.round(maxScroll * Math.min(1, fallbackProgress));
+        }
+      }
+    },
+    []
+  );
+
+  // Restore scroll position (for PDFs, wait until PdfBookPane mounts [data-pdf-page] placeholders)
+  useEffect(() => {
+    if (!docReady) return;
+    if (docFormat === 'pdf' && !pdfPagesReady) return;
+    const target = restoreScrollRef.current;
+    restoreScrollRef.current = null;
+    activeRestoreTargetRef.current = target;
+    userInteractedAfterOpenRef.current = false;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+
+    const markUserInteracted = () => {
+      userInteractedAfterOpenRef.current = true;
+      activeRestoreTargetRef.current = null;
+    };
+    scroller.addEventListener('touchstart', markUserInteracted, { passive: true });
+    scroller.addEventListener('wheel', markUserInteracted, { passive: true });
+    scroller.addEventListener('pointerdown', markUserInteracted, { passive: true });
+
+    const apply = () => {
+      if (userInteractedAfterOpenRef.current) return;
+      applySavedLocator(target, book.progress);
     };
     const raf = requestAnimationFrame(apply);
     const settle = window.setTimeout(apply, 180);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(settle);
+      if (pdfRestoreTimerRef.current) {
+        window.clearTimeout(pdfRestoreTimerRef.current);
+        pdfRestoreTimerRef.current = null;
+      }
+      scroller.removeEventListener('touchstart', markUserInteracted);
+      scroller.removeEventListener('wheel', markUserInteracted);
+      scroller.removeEventListener('pointerdown', markUserInteracted);
     };
-  }, [docReady]);
+  }, [docReady, docFormat, pdfPagesReady, book.progress, applySavedLocator]);
+
+  const handlePdfPagesReady = useCallback(() => {
+    setPdfPagesReady(true);
+  }, []);
+
+  const handlePdfPageRendered = useCallback(() => {
+    if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
+      if (pdfRestoreTimerRef.current) window.clearTimeout(pdfRestoreTimerRef.current);
+      pdfRestoreTimerRef.current = window.setTimeout(() => {
+        pdfRestoreTimerRef.current = null;
+        if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
+          applySavedLocator(activeRestoreTargetRef.current, book.progress);
+        }
+      }, 120);
+    }
+  }, [applySavedLocator, book.progress]);
 
   // Persist annotations (debounced + flush on exit)
   const flushAnnotationsNow = useCallback(() => {
@@ -645,6 +710,7 @@ export default function MobileReaderView({
       }
     } else if (host && docFormat === 'pdf') {
       const pages = host.querySelectorAll<HTMLElement>('[data-pdf-page]');
+      if (pages.length === 0) return null;
       for (let i = 0; i < pages.length; i += 1) {
         const rect = pages[i].getBoundingClientRect();
         if (rect.bottom > scrollerRect.top + 8) {
@@ -728,18 +794,25 @@ export default function MobileReaderView({
 
   useEffect(() => {
     return () => {
-      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      const hadPending = progressTimerRef.current !== null;
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
       if (tocRafRef.current !== null) cancelAnimationFrame(tocRafRef.current);
       if (epubDimsTimerRef.current) window.clearTimeout(epubDimsTimerRef.current);
       if (epubDimsDirtyRef.current) {
         epubDimsDirtyRef.current = false;
         void saveEpubImageDims(book.id, epubDimsRef.current);
       }
-      if (lastProgressRef.current) {
-        onProgress(book.id, lastProgressRef.current.progress, lastProgressRef.current.locator);
+      const finalSnap = hadPending
+        ? computeReadingSnapshot() ?? lastProgressRef.current
+        : lastProgressRef.current;
+      if (finalSnap) {
+        onProgress(book.id, finalSnap.progress, finalSnap.locator, true);
       }
     };
-  }, [book.id, onProgress]);
+  }, [book.id, onProgress, computeReadingSnapshot]);
 
   const handleEpubImageLoaded = useCallback(
     (imagePath?: string, width?: number, height?: number) => {
@@ -1483,7 +1556,8 @@ export default function MobileReaderView({
                   onExitCropMode={() => setCropMode(false)}
                   scrollContainerRef={scrollRef}
                   onScroll={handleScroll}
-                  onPageRendered={() => {}}
+                  onPagesReady={handlePdfPagesReady}
+                  onPageRendered={handlePdfPageRendered}
                   onCreatePdfAnnotation={handleCreatePdfAnnotation}
                   onCreatePdfCropCard={(draft) => {
                     void handleCreatePdfCropCard(draft);

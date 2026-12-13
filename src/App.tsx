@@ -86,6 +86,11 @@ export default function App() {
   const shelfToastTimerRef = useRef<number | null>(null);
   const [pendingDelete, setPendingDelete] = useState<BookRecord | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+  const pendingProgressRef = useRef<{
+    bookId: string;
+    progress: number;
+    locator: string;
+  } | null>(null);
 
   const showShelfToast = useCallback((message: string, book?: BookRecord) => {
     setShelfToast({ message, book });
@@ -317,17 +322,45 @@ export default function App() {
   // Only persist progress. Updating `books` here would hand ReaderView a new
   // book object on every scroll and reload the whole document.
   const handleProgress = useCallback(
-    (bookId: string, progress: number, locator: string) => {
+    (bookId: string, progress: number, locator: string, immediate?: boolean) => {
       if (!desktop) return;
-      if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      if (immediate) {
+        pendingProgressRef.current = null;
+        void updateBookProgress(bookId, progress, locator)
+          .then(() => refreshBooks())
+          .catch((err) => console.warn('保存阅读进度失败', err));
+        return;
+      }
+      pendingProgressRef.current = { bookId, progress, locator };
       progressTimerRef.current = window.setTimeout(() => {
-        void updateBookProgress(bookId, progress, locator).catch((err) =>
+        progressTimerRef.current = null;
+        const pending = pendingProgressRef.current;
+        pendingProgressRef.current = null;
+        if (!pending) return;
+        void updateBookProgress(pending.bookId, pending.progress, pending.locator).catch((err) =>
           console.warn('保存阅读进度失败', err)
         );
       }, 400);
     },
-    [desktop]
+    [desktop, refreshBooks]
   );
+
+  const flushPendingProgressNow = useCallback(async () => {
+    if (progressTimerRef.current) {
+      window.clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+    const pending = pendingProgressRef.current;
+    pendingProgressRef.current = null;
+    if (!desktop || !pending) return;
+    await updateBookProgress(pending.bookId, pending.progress, pending.locator).catch((err) =>
+      console.warn('保存阅读进度失败', err)
+    );
+  }, [desktop]);
 
   const activeBook =
     activeBookId === null
@@ -357,8 +390,10 @@ export default function App() {
               onBack={() => {
                 setPendingBookJump(null);
                 setActiveBookId(null);
-                flushPendingSyncNow();
-                void refreshBooks();
+                void flushPendingProgressNow().finally(() => {
+                  flushPendingSyncNow();
+                  void refreshBooks();
+                });
               }}
               onSwitchBook={(bookId, jump) => {
                 const target = books.find((item) => item.id === bookId);
@@ -383,8 +418,10 @@ export default function App() {
               onBack={() => {
                 setPendingBookJump(null);
                 setActiveBookId(null);
-                flushPendingSyncNow();
-                void refreshBooks();
+                void flushPendingProgressNow().finally(() => {
+                  flushPendingSyncNow();
+                  void refreshBooks();
+                });
               }}
               onSwitchBook={(bookId, jump) => {
                 const target = books.find((item) => item.id === bookId);
