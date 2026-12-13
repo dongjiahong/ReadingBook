@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -7,9 +7,12 @@ import {
   Images,
   ListTree,
   Loader2,
+  Maximize2,
   MessageSquarePlus,
+  Minus,
   NotebookPen,
   Pencil,
+  Plus,
   Search,
   Settings,
   X,
@@ -88,6 +91,14 @@ import {
   revokeImageUrl,
   revokeObjectUrlIfBlob,
 } from './utils/imageStore';
+import {
+  loadPdfMarginCropConfig,
+  savePdfMarginCropConfig,
+  type PdfAutoCropResult,
+  type PdfLandscapeLayout,
+  type PdfMarginCropConfig,
+  type PdfMarginCropMode,
+} from './utils/pdfMarginCrop';
 import { findActiveTocIndex, scrollTocListToActive } from './utils/tocProgress';
 import type { TtsSentence } from './utils/ttsEngine';
 import { applyTtsSentenceFocus, clearTtsHighlight } from './utils/ttsHighlightAndScroll';
@@ -99,6 +110,10 @@ interface SavedLocator {
   pdfPage?: number;
   offsetY?: number;
 }
+
+type ReadingAnchor =
+  | { kind: 'pdf'; page: number; ratio: number }
+  | { kind: 'epub'; paragraphId: string; ratio: number };
 
 function parseLocator(locator: string | null): SavedLocator | null {
   if (!locator) return null;
@@ -156,6 +171,10 @@ export default function MobileReaderView({
   const activeRestoreTargetRef = useRef<SavedLocator | null>(null);
   const userInteractedAfterOpenRef = useRef(false);
   const pdfRestoreTimerRef = useRef<number | null>(null);
+  const readingAnchorRef = useRef<ReadingAnchor | null>(null);
+  const pendingLayoutAnchorRef = useRef<ReadingAnchor | null>(null);
+  const layoutGuardUntilRef = useRef<number>(0);
+  const layoutKeyRef = useRef<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const suppressNextSaveRef = useRef(false);
@@ -185,8 +204,10 @@ export default function MobileReaderView({
     progress: number;
     locator: string | null;
   } | null>(null);
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 390
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 390, height: 844 }
   );
 
   const [anchors, setAnchors] = useState<BookAnchor[]>([]);
@@ -211,6 +232,14 @@ export default function MobileReaderView({
   const [showSearch, setShowSearch] = useState(false);
   const [showTts, setShowTts] = useState(false);
   const [cropMode, setCropMode] = useState(false);
+  const [showMarginCropPanel, setShowMarginCropPanel] = useState(false);
+  const [pdfMarginCrop, setPdfMarginCrop] = useState<PdfMarginCropConfig>(() =>
+    loadPdfMarginCropConfig(book.id, 'auto')
+  );
+  const [pdfAutoCropInfo, setPdfAutoCropInfo] = useState<{
+    result: PdfAutoCropResult | null;
+    detecting: boolean;
+  }>({ result: null, detecting: false });
   const [chromeHidden, setChromeHidden] = useState(false);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
   const [ttsSentence, setTtsSentence] = useState<TtsSentence | null>(null);
@@ -261,6 +290,100 @@ export default function MobileReaderView({
   }, [showTts, docFormat, pdfSource, book.id]);
 
   useEffect(() => {
+    setPdfMarginCrop(loadPdfMarginCropConfig(book.id, 'auto'));
+    setPdfAutoCropInfo({ result: null, detecting: false });
+    setShowMarginCropPanel(false);
+  }, [book.id]);
+
+  const captureReadingAnchor = useCallback((): ReadingAnchor | null => {
+    const scroller = scrollRef.current;
+    const host = contentHostRef.current;
+    if (!scroller || !host) return null;
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    if (docFormat === 'pdf') {
+      const pages = host.querySelectorAll<HTMLElement>('[data-pdf-page]');
+      for (let i = 0; i < pages.length; i += 1) {
+        const rect = pages[i].getBoundingClientRect();
+        if (rect.bottom > scrollerTop + 8) {
+          const page = Number(pages[i].dataset.pdfPage);
+          if (Number.isFinite(page) && page > 0) {
+            const ratio =
+              rect.height > 1
+                ? Math.min(1, Math.max(0, (scrollerTop - rect.top) / rect.height))
+                : 0;
+            return { kind: 'pdf', page, ratio };
+          }
+          break;
+        }
+      }
+      return null;
+    }
+    const nodes = host.querySelectorAll<HTMLElement>('[data-paragraph-id]');
+    for (let i = 0; i < nodes.length; i += 1) {
+      const rect = nodes[i].getBoundingClientRect();
+      if (rect.bottom > scrollerTop + 8) {
+        const paragraphId = nodes[i].dataset.paragraphId;
+        if (paragraphId) {
+          const ratio =
+            rect.height > 1
+              ? Math.min(1, Math.max(0, (scrollerTop - rect.top) / rect.height))
+              : 0;
+          return { kind: 'epub', paragraphId, ratio };
+        }
+        break;
+      }
+    }
+    return null;
+  }, [docFormat]);
+
+  const applyReadingAnchor = useCallback((anchor: ReadingAnchor | null) => {
+    const scroller = scrollRef.current;
+    const host = contentHostRef.current;
+    if (!scroller || !host || !anchor) return;
+    const node =
+      anchor.kind === 'pdf'
+        ? host.querySelector<HTMLElement>(`[data-pdf-page="${anchor.page}"]`)
+        : host.querySelector<HTMLElement>(`[data-paragraph-id="${anchor.paragraphId}"]`);
+    if (!node) return;
+    if (anchor.kind === 'pdf' && anchor.page === 1 && anchor.ratio === 0) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    const rect = node.getBoundingClientRect();
+    const targetScrollTop =
+      scroller.scrollTop + (rect.top - scrollerTop) + anchor.ratio * rect.height;
+    scroller.scrollTop = Math.max(0, Math.round(targetScrollTop));
+  }, []);
+
+  const updatePdfMarginCrop = useCallback(
+    (patch: Partial<PdfMarginCropConfig>) => {
+      if (Date.now() >= layoutGuardUntilRef.current) {
+        const fresh = captureReadingAnchor();
+        if (fresh) readingAnchorRef.current = fresh;
+      }
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      layoutGuardUntilRef.current = Date.now() + 750;
+      setPdfMarginCrop((prev) => {
+        const next: PdfMarginCropConfig = { ...prev, ...patch };
+        savePdfMarginCropConfig(book.id, next);
+        return next;
+      });
+    },
+    [book.id, captureReadingAnchor]
+  );
+
+  const handleAutoCropDetected = useCallback(
+    (result: PdfAutoCropResult | null, detecting: boolean) => {
+      setPdfAutoCropInfo({ result, detecting });
+    },
+    []
+  );
+
+  useEffect(() => {
     if (
       showToc ||
       showReviewDrawer ||
@@ -268,11 +391,21 @@ export default function MobileReaderView({
       showGallery ||
       showSearch ||
       cropMode ||
+      showMarginCropPanel ||
       sheetAnchorId !== null
     ) {
       setChromeHidden(false);
     }
-  }, [showToc, showReviewDrawer, showNotesDrawer, showGallery, showSearch, cropMode, sheetAnchorId]);
+  }, [
+    showToc,
+    showReviewDrawer,
+    showNotesDrawer,
+    showGallery,
+    showSearch,
+    cropMode,
+    showMarginCropPanel,
+    sheetAnchorId,
+  ]);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback(
@@ -377,6 +510,7 @@ export default function MobileReaderView({
 
   // Layered Android back-gesture navigation: close top-most overlay first, then exit to shelf.
   useBackHandler(true, onBack);
+  useBackHandler(showMarginCropPanel, () => setShowMarginCropPanel(false));
   useBackHandler(cropMode, () => setCropMode(false));
   useBackHandler(showTts, () => {
     setShowTts(false);
@@ -397,9 +531,55 @@ export default function MobileReaderView({
   }, []);
 
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    let orientTimer: number | null = null;
+    const syncViewport = () => {
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      setViewportSize((prev) => {
+        if (prev.width === nextW && prev.height === nextH) return prev;
+        if (progressTimerRef.current) {
+          window.clearTimeout(progressTimerRef.current);
+          progressTimerRef.current = null;
+        }
+        layoutGuardUntilRef.current = Date.now() + 750;
+        return { width: nextW, height: nextH };
+      });
+    };
+    const onOrientationChange = () => {
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      layoutGuardUntilRef.current = Date.now() + 750;
+      syncViewport();
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
+      orientTimer = window.setTimeout(syncViewport, 120);
+    };
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', onOrientationChange);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      if (orientTimer !== null) window.clearTimeout(orientTimer);
+    };
+  }, []);
+
+  // Any real user gesture cancels pending layout-restore scroll locking
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const cancelLayoutRestore = () => {
+      pendingLayoutAnchorRef.current = null;
+      layoutGuardUntilRef.current = 0;
+    };
+    scroller.addEventListener('touchstart', cancelLayoutRestore, { passive: true });
+    scroller.addEventListener('wheel', cancelLayoutRestore, { passive: true });
+    scroller.addEventListener('pointerdown', cancelLayoutRestore, { passive: true });
+    return () => {
+      scroller.removeEventListener('touchstart', cancelLayoutRestore);
+      scroller.removeEventListener('wheel', cancelLayoutRestore);
+      scroller.removeEventListener('pointerdown', cancelLayoutRestore);
+    };
   }, []);
 
   useEffect(() => {
@@ -421,7 +601,16 @@ export default function MobileReaderView({
     const open = async () => {
       hydratedRef.current = false;
       lastProgressRef.current = null;
-      restoreScrollRef.current = parseLocator(book.locator);
+      const parsedLoc = parseLocator(book.locator);
+      restoreScrollRef.current = parsedLoc;
+      readingAnchorRef.current = parsedLoc?.pdfPage
+        ? { kind: 'pdf', page: parsedLoc.pdfPage, ratio: 0 }
+        : parsedLoc?.paragraphId
+          ? { kind: 'epub', paragraphId: parsedLoc.paragraphId, ratio: 0 }
+          : null;
+      pendingLayoutAnchorRef.current = null;
+      layoutGuardUntilRef.current = 0;
+      layoutKeyRef.current = null;
       setDocReady(false);
       setPdfPagesReady(false);
       setShowToc(false);
@@ -562,6 +751,8 @@ export default function MobileReaderView({
     const apply = () => {
       if (userInteractedAfterOpenRef.current) return;
       applySavedLocator(target, book.progress);
+      const captured = captureReadingAnchor();
+      if (captured) readingAnchorRef.current = captured;
     };
     const raf = requestAnimationFrame(apply);
     const settle = window.setTimeout(apply, 180);
@@ -576,23 +767,29 @@ export default function MobileReaderView({
       scroller.removeEventListener('wheel', markUserInteracted);
       scroller.removeEventListener('pointerdown', markUserInteracted);
     };
-  }, [docReady, docFormat, pdfPagesReady, book.progress, applySavedLocator]);
+  }, [docReady, docFormat, pdfPagesReady, book.progress, applySavedLocator, captureReadingAnchor]);
 
   const handlePdfPagesReady = useCallback(() => {
     setPdfPagesReady(true);
   }, []);
 
   const handlePdfPageRendered = useCallback(() => {
+    if (pendingLayoutAnchorRef.current) {
+      applyReadingAnchor(pendingLayoutAnchorRef.current);
+      return;
+    }
     if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
       if (pdfRestoreTimerRef.current) window.clearTimeout(pdfRestoreTimerRef.current);
       pdfRestoreTimerRef.current = window.setTimeout(() => {
         pdfRestoreTimerRef.current = null;
         if (!userInteractedAfterOpenRef.current && activeRestoreTargetRef.current) {
           applySavedLocator(activeRestoreTargetRef.current, book.progress);
+          const captured = captureReadingAnchor();
+          if (captured) readingAnchorRef.current = captured;
         }
       }, 120);
     }
-  }, [applySavedLocator, book.progress]);
+  }, [applySavedLocator, applyReadingAnchor, captureReadingAnchor, book.progress]);
 
   // Persist annotations (debounced + flush on exit)
   const flushAnnotationsNow = useCallback(() => {
@@ -773,24 +970,36 @@ export default function MobileReaderView({
   }, [showToc, toc, docFormat, paragraphIndexMap, syncActiveTocIndex]);
 
   const handleScroll = useCallback(() => {
+    if (Date.now() < layoutGuardUntilRef.current) {
+      if (progressTimerRef.current) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      return;
+    }
     if (showTtsRef.current && Date.now() > ttsScrollLockUntilRef.current) {
       ttsAutoFollowRef.current = false;
     }
     if (tocRafRef.current === null) {
       tocRafRef.current = requestAnimationFrame(() => {
         tocRafRef.current = null;
+        if (Date.now() >= layoutGuardUntilRef.current) {
+          const captured = captureReadingAnchor();
+          if (captured) readingAnchorRef.current = captured;
+        }
         syncActiveTocIndex();
       });
     }
     if (progressTimerRef.current) window.clearTimeout(progressTimerRef.current);
     progressTimerRef.current = window.setTimeout(() => {
+      if (Date.now() < layoutGuardUntilRef.current) return;
       const snap = computeReadingSnapshot();
       if (!snap) return;
       setReadingProgress(snap.progress);
       lastProgressRef.current = snap;
       onProgress(book.id, snap.progress, snap.locator);
     }, 350);
-  }, [book.id, computeReadingSnapshot, onProgress, syncActiveTocIndex]);
+  }, [book.id, captureReadingAnchor, computeReadingSnapshot, onProgress, syncActiveTocIndex]);
 
   useEffect(() => {
     return () => {
@@ -1329,7 +1538,7 @@ export default function MobileReaderView({
       const target = e.target as HTMLElement | null;
       if (
         target?.closest(
-          'button, a, input, textarea, img, [data-anchor-id], .mobile-selection-dock'
+          'button, a, input, textarea, img, [data-anchor-id], .mobile-selection-dock, .mobile-pdf-crop-panel'
         )
       ) {
         return;
@@ -1338,9 +1547,13 @@ export default function MobileReaderView({
       if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
         return;
       }
+      if (showMarginCropPanel) {
+        setShowMarginCropPanel(false);
+        return;
+      }
       setChromeHidden((prev) => !prev);
     },
-    [cropMode]
+    [cropMode, showMarginCropPanel]
   );
 
   const handleTocJump = useCallback(
@@ -1418,6 +1631,85 @@ export default function MobileReaderView({
     () => (sheetAnchorId ? anchors.find((a) => a.id === sheetAnchorId) ?? null : null),
     [sheetAnchorId, anchors]
   );
+
+  const isLandscape = viewportSize.width > viewportSize.height && viewportSize.width >= 520;
+  const useTwoColumnPdf = isLandscape && pdfMarginCrop.landscapeLayout === 'double';
+  const activePdfWidthRatio = isLandscape
+    ? pdfMarginCrop.landscapeWidthRatio
+    : pdfMarginCrop.portraitWidthRatio;
+  const effectivePdfWidth = useTwoColumnPdf
+    ? viewportSize.width
+    : Math.round(viewportSize.width * activePdfWidthRatio);
+
+  // Lock reading position across orientation switches, width/crop adjustments, and 1/2-col toggles
+  useLayoutEffect(() => {
+    if (!docReady) return;
+    if (docFormat === 'pdf' && !pdfPagesReady) return;
+    const autoCropSig = pdfAutoCropInfo.result
+      ? `${pdfAutoCropInfo.result.odd.left.toFixed(3)},${pdfAutoCropInfo.result.odd.right.toFixed(3)},${pdfAutoCropInfo.result.even.left.toFixed(3)},${pdfAutoCropInfo.result.even.right.toFixed(3)}`
+      : 'none';
+    const layoutKey = `${docFormat}|${viewportSize.width}x${viewportSize.height}|${effectivePdfWidth}|${useTwoColumnPdf ? 2 : 1}|${pdfMarginCrop.mode}|${pdfMarginCrop.manualPercent}|${autoCropSig}`;
+    if (layoutKeyRef.current === null) {
+      layoutKeyRef.current = layoutKey;
+      return;
+    }
+    if (layoutKeyRef.current === layoutKey) return;
+    layoutKeyRef.current = layoutKey;
+
+    const anchor = pendingLayoutAnchorRef.current ?? readingAnchorRef.current;
+    if (!anchor) return;
+    pendingLayoutAnchorRef.current = anchor;
+    layoutGuardUntilRef.current = Date.now() + 750;
+    if (progressTimerRef.current) {
+      window.clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+
+    applyReadingAnchor(anchor);
+    const raf = requestAnimationFrame(() => {
+      if (pendingLayoutAnchorRef.current) {
+        applyReadingAnchor(pendingLayoutAnchorRef.current);
+      }
+    });
+    const t1 = window.setTimeout(() => {
+      if (pendingLayoutAnchorRef.current) {
+        applyReadingAnchor(pendingLayoutAnchorRef.current);
+      }
+    }, 180);
+    const t2 = window.setTimeout(() => {
+      if (pendingLayoutAnchorRef.current) {
+        applyReadingAnchor(pendingLayoutAnchorRef.current);
+        pendingLayoutAnchorRef.current = null;
+      }
+      layoutGuardUntilRef.current = 0;
+      syncActiveTocIndex();
+      const snap = computeReadingSnapshot();
+      if (snap) {
+        setReadingProgress(snap.progress);
+        lastProgressRef.current = snap;
+      }
+    }, 360);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [
+    docReady,
+    docFormat,
+    pdfPagesReady,
+    viewportSize.width,
+    viewportSize.height,
+    effectivePdfWidth,
+    useTwoColumnPdf,
+    pdfMarginCrop.mode,
+    pdfMarginCrop.manualPercent,
+    pdfAutoCropInfo.result,
+    applyReadingAnchor,
+    syncActiveTocIndex,
+    computeReadingSnapshot,
+  ]);
 
   return (
     <div
@@ -1543,9 +1835,14 @@ export default function MobileReaderView({
             {docFormat === 'pdf' && pdfSource ? (
               <Suspense fallback={<div className="book-loading-placeholder">正在加载 PDF 渲染引擎…</div>}>
                 <PdfBookPane
+                  bookId={book.id}
                   source={pdfSource}
                   scale={1}
-                  containerWidth={viewportWidth}
+                  containerWidth={effectivePdfWidth}
+                  edgeToEdge={true}
+                  twoColumn={useTwoColumnPdf}
+                  marginCrop={pdfMarginCrop}
+                  onAutoCropDetected={handleAutoCropDetected}
                   anchors={anchors}
                   activeAnchorId={activeAnchorId}
                   selectedCardId={null}
@@ -1688,7 +1985,211 @@ export default function MobileReaderView({
         </div>
       )}
 
-      {docReady && !showTts && !cropMode && (
+      {docFormat === 'pdf' && showMarginCropPanel && !cropMode && (
+        <div
+          className={`mobile-pdf-crop-panel ${isLandscape ? 'is-landscape' : ''}`}
+          role="region"
+          aria-label="PDF 版面与切边"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mobile-pdf-crop-panel__top">
+            <div className="mobile-pdf-crop-panel__modes" role="tablist">
+              {(
+                [
+                  { id: 'off', label: '原页' },
+                  { id: 'auto', label: '自动切边' },
+                  { id: 'manual', label: '手动' },
+                ] as { id: PdfMarginCropMode; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={pdfMarginCrop.mode === opt.id}
+                  className={`mobile-pdf-crop-panel__mode-btn ${
+                    pdfMarginCrop.mode === opt.id ? 'is-active' : ''
+                  }`}
+                  onClick={() => updatePdfMarginCrop({ mode: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {isLandscape && (
+              <div className="mobile-pdf-crop-panel__layout-modes" role="tablist">
+                {(
+                  [
+                    { id: 'single', label: '单页' },
+                    { id: 'double', label: '双页' },
+                  ] as { id: PdfLandscapeLayout; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={pdfMarginCrop.landscapeLayout === opt.id}
+                    className={`mobile-pdf-crop-panel__mode-btn ${
+                      pdfMarginCrop.landscapeLayout === opt.id ? 'is-active' : ''
+                    }`}
+                    onClick={() => updatePdfMarginCrop({ landscapeLayout: opt.id })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="mobile-pdf-crop-panel__close"
+              title="关闭版面面板"
+              onClick={() => setShowMarginCropPanel(false)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          {!useTwoColumnPdf && (
+            <div className="mobile-pdf-crop-panel__slider-row">
+              <span className="mobile-pdf-crop-panel__label">
+                {isLandscape ? '横屏字号' : '页宽字号'}
+              </span>
+              <button
+                type="button"
+                className="mobile-pdf-crop-panel__step"
+                aria-label="缩小页面"
+                onClick={() => {
+                  const minR = isLandscape ? 0.45 : 0.75;
+                  const next = Math.max(
+                    minR,
+                    Math.round((activePdfWidthRatio - 0.05) * 100) / 100
+                  );
+                  updatePdfMarginCrop(
+                    isLandscape
+                      ? { landscapeWidthRatio: next }
+                      : { portraitWidthRatio: next }
+                  );
+                }}
+              >
+                <Minus size={14} />
+              </button>
+              <input
+                type="range"
+                className="mobile-pdf-crop-panel__range"
+                min={isLandscape ? 45 : 75}
+                max={100}
+                step={1}
+                value={Math.round(activePdfWidthRatio * 100)}
+                onChange={(e) => {
+                  const next = Number(e.target.value) / 100;
+                  updatePdfMarginCrop(
+                    isLandscape
+                      ? { landscapeWidthRatio: next }
+                      : { portraitWidthRatio: next }
+                  );
+                }}
+              />
+              <button
+                type="button"
+                className="mobile-pdf-crop-panel__step"
+                aria-label="放大页面"
+                onClick={() => {
+                  const next = Math.min(
+                    1,
+                    Math.round((activePdfWidthRatio + 0.05) * 100) / 100
+                  );
+                  updatePdfMarginCrop(
+                    isLandscape
+                      ? { landscapeWidthRatio: next }
+                      : { portraitWidthRatio: next }
+                  );
+                }}
+              >
+                <Plus size={14} />
+              </button>
+              <span className="mobile-pdf-crop-panel__readout">
+                {Math.round(activePdfWidthRatio * 100)}%
+              </span>
+            </div>
+          )}
+
+          {pdfMarginCrop.mode === 'manual' ? (
+            <div className="mobile-pdf-crop-panel__slider-row">
+              <span className="mobile-pdf-crop-panel__label">切边幅度</span>
+              <button
+                type="button"
+                className="mobile-pdf-crop-panel__step"
+                aria-label="减少切边"
+                onClick={() =>
+                  updatePdfMarginCrop({
+                    manualPercent: Math.max(
+                      0,
+                      Math.round((pdfMarginCrop.manualPercent - 0.01) * 100) / 100
+                    ),
+                  })
+                }
+              >
+                <Minus size={14} />
+              </button>
+              <input
+                type="range"
+                className="mobile-pdf-crop-panel__range"
+                min={0}
+                max={25}
+                step={1}
+                value={Math.round(pdfMarginCrop.manualPercent * 100)}
+                onChange={(e) =>
+                  updatePdfMarginCrop({ manualPercent: Number(e.target.value) / 100 })
+                }
+              />
+              <button
+                type="button"
+                className="mobile-pdf-crop-panel__step"
+                aria-label="增加切边"
+                onClick={() =>
+                  updatePdfMarginCrop({
+                    manualPercent: Math.min(
+                      0.25,
+                      Math.round((pdfMarginCrop.manualPercent + 0.01) * 100) / 100
+                    ),
+                  })
+                }
+              >
+                <Plus size={14} />
+              </button>
+              <span className="mobile-pdf-crop-panel__readout">
+                {Math.round(pdfMarginCrop.manualPercent * 100)}%
+              </span>
+            </div>
+          ) : (
+            <div className="mobile-pdf-crop-panel__hint">
+              {useTwoColumnPdf
+                ? '横屏双页并排显示，已充分利用宽屏空间'
+                : pdfMarginCrop.mode === 'off'
+                  ? '显示 PDF 原始完整页边距'
+                  : pdfAutoCropInfo.detecting
+                    ? '正在检测本书页边距…'
+                    : pdfAutoCropInfo.result
+                      ? (() => {
+                          const totalPct = Math.round(
+                            ((pdfAutoCropInfo.result.odd.left +
+                              pdfAutoCropInfo.result.odd.right +
+                              pdfAutoCropInfo.result.even.left +
+                              pdfAutoCropInfo.result.even.right) /
+                              2) *
+                              100
+                          );
+                          if (totalPct <= 1) return '本书白边极窄，已按原幅铺满';
+                          return pdfAutoCropInfo.result.asymmetric
+                            ? `已自动切去约 ${totalPct}% 两侧白边（奇偶页独立对齐）`
+                            : `已自动切去约 ${totalPct}% 两侧白边`;
+                        })()
+                      : '自动裁去 PDF 两侧留白'}
+            </div>
+          )}
+        </div>
+      )}
+
+      {docReady && !showTts && !cropMode && !showMarginCropPanel && (
         <div className="mobile-progress-scrubber" aria-label="快速跳转阅读进度">
           <span className="mobile-progress-scrubber__pct">
             {Math.round((scrubProgress ?? readingProgress) * 100)}%
@@ -1780,10 +2281,35 @@ export default function MobileReaderView({
         {docFormat === 'pdf' && (
           <button
             type="button"
+            className={`mobile-bottom-bar__item ${
+              showMarginCropPanel || pdfMarginCrop.mode !== 'off' ? 'is-active' : ''
+            }`}
+            onClick={() => {
+              setShowToc(false);
+              setShowReviewDrawer(false);
+              setCropMode(false);
+              setShowMarginCropPanel((v) => !v);
+            }}
+          >
+            <Maximize2 size={18} />
+            <span>
+              {pdfMarginCrop.mode === 'manual'
+                ? `切边 ${Math.round(pdfMarginCrop.manualPercent * 100)}%`
+                : pdfMarginCrop.mode === 'auto'
+                  ? '切边'
+                  : '原页'}
+            </span>
+          </button>
+        )}
+
+        {docFormat === 'pdf' && (
+          <button
+            type="button"
             className={`mobile-bottom-bar__item ${cropMode ? 'is-active' : ''}`}
             onClick={() => {
               setShowToc(false);
               setShowReviewDrawer(false);
+              setShowMarginCropPanel(false);
               setCropMode((v) => !v);
             }}
           >

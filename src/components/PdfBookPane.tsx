@@ -4,6 +4,15 @@ import { Check, RotateCcw, X } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { AnchorColor, AnnotationStyle, BookAnchor, NormalizedPdfRect, TocEntry } from '../types';
 import {
+  detectPdfAutoCrop,
+  loadCachedPdfAutoCrop,
+  resolvePageCropInsets,
+  saveCachedPdfAutoCrop,
+  type PdfAutoCropResult,
+  type PdfMarginCropConfig,
+  type PdfPageCropInsets,
+} from '../utils/pdfMarginCrop';
+import {
   MobileSelectionDock,
   type LinkableCardOption,
 } from './MobileSelectionDock';
@@ -78,9 +87,17 @@ class DiskRangeTransport extends pdfjsLib.PDFDataRangeTransport {
 }
 
 interface PdfBookPaneProps {
+  bookId?: string;
   source: PdfSource;
   scale: number;
   containerWidth: number;
+  /** Mobile edge-to-edge layout: remove desktop horizontal padding & heavy card shadow. */
+  edgeToEdge?: boolean;
+  /** Landscape 2-page spread layout. */
+  twoColumn?: boolean;
+  /** Per-book horizontal margin crop (auto / manual / off). */
+  marginCrop?: PdfMarginCropConfig;
+  onAutoCropDetected?: (result: PdfAutoCropResult | null, detecting: boolean) => void;
   anchors: BookAnchor[];
   activeAnchorId: string | null;
   selectedCardId: string | null;
@@ -116,9 +133,14 @@ interface PdfBookPaneProps {
 }
 
 export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane({
+  bookId,
   source,
   scale,
   containerWidth,
+  edgeToEdge = false,
+  twoColumn = false,
+  marginCrop,
+  onAutoCropDetected,
   anchors,
   activeAnchorId,
   selectedCardId,
@@ -140,10 +162,15 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pageNumbers, setPageNumbers] = useState<number[]>([]);
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(1.414);
+  const [autoCropResult, setAutoCropResult] = useState<PdfAutoCropResult | null>(() =>
+    bookId ? loadCachedPdfAutoCrop(bookId) : null
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<PdfSelectionDraft | null>(null);
   const selectionTimerRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const onAutoCropDetectedRef = useRef(onAutoCropDetected);
+  onAutoCropDetectedRef.current = onAutoCropDetected;
 
   const [boxDrag, setBoxDrag] = useState<{
     pageNumber: number;
@@ -291,6 +318,28 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
     }
   }, [pageNumbers, onPagesReady]);
 
+  // Detect PDF horizontal margins once per book when auto margin crop is active
+  useEffect(() => {
+    if (!pdfDoc || marginCrop?.mode !== 'auto') return;
+    const cached = bookId ? loadCachedPdfAutoCrop(bookId) : null;
+    if (cached) {
+      setAutoCropResult(cached);
+      onAutoCropDetectedRef.current?.(cached, false);
+      return;
+    }
+    let cancelled = false;
+    onAutoCropDetectedRef.current?.(null, true);
+    void detectPdfAutoCrop(pdfDoc, () => cancelled).then((res) => {
+      if (cancelled) return;
+      setAutoCropResult(res);
+      if (bookId) saveCachedPdfAutoCrop(bookId, res);
+      onAutoCropDetectedRef.current?.(res, false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfDoc, bookId, marginCrop?.mode]);
+
   const readPdfSelectionDraft = useCallback(() => {
     if (cropMode) return;
     const sel = window.getSelection();
@@ -321,7 +370,9 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
     if (containerRef.current && !containerRef.current.contains(pageEl)) return;
 
     const pageNumber = Number(pageEl.dataset.pdfPage);
-    const pageRect = pageEl.getBoundingClientRect();
+    const innerEl =
+      pageEl.querySelector<HTMLElement>('[data-pdf-page-inner]') ?? pageEl;
+    const pageRect = innerEl.getBoundingClientRect();
     const clientRects = Array.from(range.getClientRects()).filter(
       (r) => r.width > 2 && r.height > 2
     );
@@ -515,7 +566,11 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
     cropAdjustRef.current = null;
   }, []);
 
-  const availableWidth = Math.max(280, containerWidth - 40);
+  const availableWidth = twoColumn
+    ? Math.max(200, Math.floor((containerWidth - 6) / 2))
+    : edgeToEdge
+      ? Math.max(240, containerWidth)
+      : Math.max(280, containerWidth - 40);
 
   return (
     <div
@@ -562,7 +617,7 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
         }
       }}
     >
-      <div className="pdf-pages-container">
+      <div className={`pdf-pages-container ${twoColumn ? 'pdf-pages-container--two-col' : ''}`}>
         {isDraggingWireToBook && (
           <div className="pdf-drop-hint-banner">
             松开鼠标即可将卡片连接到当前指向的 PDF 句子或位置
@@ -586,6 +641,9 @@ export const PdfBookPane: React.FC<PdfBookPaneProps> = memo(function PdfBookPane
               pageNumber={pageNo}
               scale={scale}
               availableWidth={availableWidth}
+              edgeToEdge={edgeToEdge}
+              twoColumn={twoColumn}
+              cropInsets={resolvePageCropInsets(pageNo, marginCrop, autoCropResult)}
               defaultAspectRatio={defaultAspectRatio}
               cropMode={cropMode}
               pendingCropRect={
@@ -735,6 +793,9 @@ interface PdfPageViewProps {
   pageNumber: number;
   scale: number;
   availableWidth: number;
+  edgeToEdge: boolean;
+  twoColumn: boolean;
+  cropInsets: PdfPageCropInsets;
   defaultAspectRatio: number;
   cropMode: boolean;
   pendingCropRect: NormalizedPdfRect | null;
@@ -753,6 +814,9 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
   pageNumber,
   scale,
   availableWidth,
+  edgeToEdge,
+  twoColumn,
+  cropInsets,
   defaultAspectRatio,
   cropMode,
   pendingCropRect,
@@ -766,37 +830,40 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
   onStartBoxSelect,
 }) {
   const pageCardRef = useRef<HTMLDivElement | null>(null);
+  const pageInnerRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<pdfjsLib.PDFPageProxy | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const onPageRenderedRef = useRef(onPageRendered);
   onPageRenderedRef.current = onPageRendered;
 
-  const renderScale = useDebouncedValue(scale, 150);
-  const renderWidth = useDebouncedValue(availableWidth, 150);
+  const visibleFrac = Math.max(0.5, 1 - cropInsets.left - cropInsets.right);
+  const targetFullWidth = (availableWidth * scale) / visibleFrac;
+  const renderFullWidth = useDebouncedValue(targetFullWidth, 150);
 
   const [isVisible, setIsVisible] = useState(pageNumber === 1);
   const [renderedDims, setRenderedDims] = useState<{
     width: number;
     height: number;
   } | null>(null);
-  const liveRatio =
-    (availableWidth * scale) / Math.max(1, renderWidth * renderScale);
+  const liveRatio = targetFullWidth / Math.max(1, renderFullWidth);
   const baseDims = renderedDims ?? {
-    width: renderWidth * renderScale,
-    height: renderWidth * renderScale * defaultAspectRatio,
+    width: renderFullWidth,
+    height: renderFullWidth * defaultAspectRatio,
   };
-  // 实时视觉缩放：点击缩放或拖拽书栏宽度时 0ms 即时缩放页面与 Canvas，150ms 停顿后再高清重绘
-  const dims = {
+  // 实时视觉缩放与切边：拖拽滑块或缩放时 0ms 即时响应，150ms 停顿后再高清重绘
+  const fullDims = {
     width: baseDims.width * liveRatio,
     height: baseDims.height * liveRatio,
   };
+  const cardWidth = fullDims.width * visibleFrac;
+  const cropOffsetX = cropInsets.left > 0 ? -cropInsets.left * fullDims.width : 0;
 
-  // Keep every placeholder in sync with the current zoom, not just the pages
+  // Keep every placeholder in sync with the current zoom/crop, not just the pages
   // that have already been rendered once.
   useEffect(() => {
     setRenderedDims(null);
-  }, [renderScale, renderWidth, defaultAspectRatio]);
+  }, [renderFullWidth, defaultAspectRatio]);
 
   // Virtualize pages: only render canvas & TextLayer when near the scroll viewport
   useEffect(() => {
@@ -848,7 +915,7 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
       pageRef.current = page;
 
       const baseViewport = page.getViewport({ scale: 1 });
-      const fitScale = (renderWidth / baseViewport.width) * renderScale;
+      const fitScale = renderFullWidth / baseViewport.width;
       const viewport = page.getViewport({ scale: fitScale });
       setRenderedDims({ width: viewport.width, height: viewport.height });
 
@@ -923,7 +990,7 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
         renderTask.cancel();
       }
     };
-  }, [isVisible, pdfDoc, pageNumber, renderScale, renderWidth]);
+  }, [isVisible, pdfDoc, pageNumber, renderFullWidth]);
 
   useEffect(() => {
     return () => {
@@ -939,150 +1006,167 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
   return (
     <div
       ref={pageCardRef}
-      className="pdf-page-card"
+      className={`pdf-page-card ${edgeToEdge ? 'pdf-page-card--edge' : ''}`}
       data-pdf-page={pageNumber}
       onMouseDown={(e) => {
-        if ((cropMode || e.altKey) && pageCardRef.current) {
+        const targetEl = pageInnerRef.current ?? pageCardRef.current;
+        if ((cropMode || e.altKey) && targetEl) {
           e.preventDefault();
-          onStartBoxSelect(pageCardRef.current, e.clientX, e.clientY);
+          onStartBoxSelect(targetEl, e.clientX, e.clientY);
         }
       }}
       onTouchStart={(e) => {
-        if (cropMode && !pendingCropRect && e.touches.length === 1 && pageCardRef.current) {
+        const targetEl = pageInnerRef.current ?? pageCardRef.current;
+        if (cropMode && !pendingCropRect && e.touches.length === 1 && targetEl) {
           const t = e.touches[0];
-          onStartBoxSelect(pageCardRef.current, t.clientX, t.clientY);
+          onStartBoxSelect(targetEl, t.clientX, t.clientY);
         }
       }}
       style={{
         position: 'relative',
-        width: `${dims.width}px`,
-        height: `${dims.height}px`,
-        margin: '16px auto',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+        width: `${cardWidth}px`,
+        height: `${fullDims.height}px`,
+        margin: twoColumn ? '0' : edgeToEdge ? '6px auto' : '16px auto',
+        overflow: 'hidden',
+        boxShadow: edgeToEdge
+          ? '0 1px 0 rgba(15, 23, 42, 0.08)'
+          : '0 4px 16px rgba(0,0,0,0.08)',
         background: '#fff',
         touchAction: cropMode ? 'none' : undefined,
       }}
     >
-      {isVisible ? (
-        <>
-          <canvas ref={canvasRef} style={{ display: 'block' }} />
-          <div
-            ref={textLayerRef}
-            className="pdf-text-layer"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              userSelect: cropMode ? 'none' : 'text',
-              pointerEvents: cropMode ? 'none' : undefined,
-            }}
-          />
-        </>
-      ) : (
-        <div className="pdf-page-placeholder">第 {pageNumber} 页</div>
-      )}
-
-      {pendingCropRect && (
-        <div
-          className="pdf-crop-selection"
-          style={{
-            left: `${pendingCropRect.x * 100}%`,
-            top: `${pendingCropRect.y * 100}%`,
-            width: `${pendingCropRect.w * 100}%`,
-            height: `${pendingCropRect.h * 100}%`,
-          }}
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            onStartAdjustCrop('move', e.clientX, e.clientY);
-          }}
-          onTouchStart={(e) => {
-            if (e.touches.length !== 1) return;
-            e.stopPropagation();
-            const t = e.touches[0];
-            onStartAdjustCrop('move', t.clientX, t.clientY);
-          }}
-        >
-          {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-            <span
-              key={corner}
-              className={`pdf-crop-handle pdf-crop-handle--${corner}`}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                onStartAdjustCrop(corner, e.clientX, e.clientY);
-              }}
-              onTouchStart={(e) => {
-                if (e.touches.length !== 1) return;
-                e.stopPropagation();
-                const t = e.touches[0];
-                onStartAdjustCrop(corner, t.clientX, t.clientY);
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {anchors.map((anchor) => {
-        const rects = anchor.pdfRects || [];
-        const isActive = activeAnchorId === anchor.id;
-        return rects.map((r, idx) => {
-          const isFirstRect = idx === 0;
-          const isPin = anchor.style === 'pin';
-          return (
+      <div
+        ref={pageInnerRef}
+        className="pdf-page-inner"
+        data-pdf-page-inner={pageNumber}
+        style={{
+          position: 'relative',
+          width: `${fullDims.width}px`,
+          height: `${fullDims.height}px`,
+          transform: cropOffsetX !== 0 ? `translateX(${cropOffsetX}px)` : undefined,
+        }}
+      >
+        {isVisible ? (
+          <>
+            <canvas ref={canvasRef} style={{ display: 'block' }} />
             <div
-              key={`${anchor.id}-${idx}`}
-              data-anchor-id={isFirstRect ? anchor.id : undefined}
-              data-anchor-group={anchor.id}
-              onClick={(e) =>
-                onClickAnchor(anchor, { x: e.clientX, y: e.clientY })
-              }
-              title={
-                anchor.quote
-                  ? anchor.targetNodeId
-                    ? '点击聚焦右侧关联批注卡片'
-                    : '点击管理该标注'
-                  : '点击聚焦右侧关联批注卡片'
-              }
+              ref={textLayerRef}
+              className="pdf-text-layer"
               style={{
                 position: 'absolute',
-                left: `${r.x * 100}%`,
-                top: `${r.y * 100}%`,
-                width: `${r.w * 100}%`,
-                height: `${r.h * 100}%`,
-                background: isPin
-                  ? 'rgba(37, 99, 235, 0.18)'
-                  : (() => {
-                      const c = anchor.color ?? (anchor.style === 'highlight' ? 'amber' : 'green');
-                      const bgMap = {
-                        amber: isActive ? 'rgba(235, 198, 92, 0.58)' : 'rgba(235, 198, 92, 0.35)',
-                        green: isActive ? 'rgba(22, 163, 74, 0.36)' : 'rgba(22, 163, 74, 0.2)',
-                        rose: isActive ? 'rgba(225, 29, 72, 0.34)' : 'rgba(225, 29, 72, 0.18)',
-                        blue: isActive ? 'rgba(37, 99, 235, 0.34)' : 'rgba(37, 99, 235, 0.18)',
-                      };
-                      if (anchor.style === 'highlight') return bgMap[c];
-                      return isActive ? bgMap[c] : 'transparent';
-                    })(),
-                border: isPin ? '1.5px solid #2563eb' : undefined,
-                borderRadius: isPin ? '4px' : '2px',
-                borderBottom: isPin
-                  ? undefined
-                  : (() => {
-                      const c = anchor.color ?? (anchor.style === 'highlight' ? 'amber' : 'green');
-                      const lineMap = {
-                        amber: '#d49b1a',
-                        green: '#1a8f5c',
-                        rose: '#e11d48',
-                        blue: '#2563eb',
-                      };
-                      return anchor.style === 'highlight'
-                        ? `2px solid ${lineMap[c]}`
-                        : `1.5px dashed ${lineMap[c]}`;
-                    })(),
-                cursor: 'pointer',
-                pointerEvents: 'auto',
+                inset: 0,
+                userSelect: cropMode ? 'none' : 'text',
+                pointerEvents: cropMode ? 'none' : undefined,
               }}
             />
-          );
-        });
-      })}
+          </>
+        ) : (
+          <div className="pdf-page-placeholder">第 {pageNumber} 页</div>
+        )}
+
+        {pendingCropRect && (
+          <div
+            className="pdf-crop-selection"
+            style={{
+              left: `${pendingCropRect.x * 100}%`,
+              top: `${pendingCropRect.y * 100}%`,
+              width: `${pendingCropRect.w * 100}%`,
+              height: `${pendingCropRect.h * 100}%`,
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              onStartAdjustCrop('move', e.clientX, e.clientY);
+            }}
+            onTouchStart={(e) => {
+              if (e.touches.length !== 1) return;
+              e.stopPropagation();
+              const t = e.touches[0];
+              onStartAdjustCrop('move', t.clientX, t.clientY);
+            }}
+          >
+            {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+              <span
+                key={corner}
+                className={`pdf-crop-handle pdf-crop-handle--${corner}`}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onStartAdjustCrop(corner, e.clientX, e.clientY);
+                }}
+                onTouchStart={(e) => {
+                  if (e.touches.length !== 1) return;
+                  e.stopPropagation();
+                  const t = e.touches[0];
+                  onStartAdjustCrop(corner, t.clientX, t.clientY);
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        {anchors.map((anchor) => {
+          const rects = anchor.pdfRects || [];
+          const isActive = activeAnchorId === anchor.id;
+          return rects.map((r, idx) => {
+            const isFirstRect = idx === 0;
+            const isPin = anchor.style === 'pin';
+            return (
+              <div
+                key={`${anchor.id}-${idx}`}
+                data-anchor-id={isFirstRect ? anchor.id : undefined}
+                data-anchor-group={anchor.id}
+                onClick={(e) =>
+                  onClickAnchor(anchor, { x: e.clientX, y: e.clientY })
+                }
+                title={
+                  anchor.quote
+                    ? anchor.targetNodeId
+                      ? '点击聚焦右侧关联批注卡片'
+                      : '点击管理该标注'
+                    : '点击聚焦右侧关联批注卡片'
+                }
+                style={{
+                  position: 'absolute',
+                  left: `${r.x * 100}%`,
+                  top: `${r.y * 100}%`,
+                  width: `${r.w * 100}%`,
+                  height: `${r.h * 100}%`,
+                  background: isPin
+                    ? 'rgba(37, 99, 235, 0.18)'
+                    : (() => {
+                        const c = anchor.color ?? (anchor.style === 'highlight' ? 'amber' : 'green');
+                        const bgMap = {
+                          amber: isActive ? 'rgba(235, 198, 92, 0.58)' : 'rgba(235, 198, 92, 0.35)',
+                          green: isActive ? 'rgba(22, 163, 74, 0.36)' : 'rgba(22, 163, 74, 0.2)',
+                          rose: isActive ? 'rgba(225, 29, 72, 0.34)' : 'rgba(225, 29, 72, 0.18)',
+                          blue: isActive ? 'rgba(37, 99, 235, 0.34)' : 'rgba(37, 99, 235, 0.18)',
+                        };
+                        if (anchor.style === 'highlight') return bgMap[c];
+                        return isActive ? bgMap[c] : 'transparent';
+                      })(),
+                  border: isPin ? '1.5px solid #2563eb' : undefined,
+                  borderRadius: isPin ? '4px' : '2px',
+                  borderBottom: isPin
+                    ? undefined
+                    : (() => {
+                        const c = anchor.color ?? (anchor.style === 'highlight' ? 'amber' : 'green');
+                        const lineMap = {
+                          amber: '#d49b1a',
+                          green: '#1a8f5c',
+                          rose: '#e11d48',
+                          blue: '#2563eb',
+                        };
+                        return anchor.style === 'highlight'
+                          ? `2px solid ${lineMap[c]}`
+                          : `1.5px dashed ${lineMap[c]}`;
+                      })(),
+                  cursor: 'pointer',
+                  pointerEvents: 'auto',
+                }}
+              />
+            );
+          });
+        })}
+      </div>
     </div>
   );
 });
