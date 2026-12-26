@@ -1,7 +1,28 @@
 export type DocFormat = 'epub' | 'pdf';
-export type AnnotationStyle = 'highlight' | 'underline' | 'pin';
+export type AnnotationStyle =
+  | 'highlight'
+  | 'underline'
+  | 'underline-wavy'
+  | 'underline-dashed'
+  | 'pin';
 export type AnchorColor = 'amber' | 'green' | 'blue' | 'rose';
 export type CardKind = 'review' | 'revision' | 'thought';
+
+export function isUnderlineStyle(style?: AnnotationStyle): boolean {
+  return (
+    style === 'underline' ||
+    style === 'underline-wavy' ||
+    style === 'underline-dashed'
+  );
+}
+
+export const ANNOTATION_STYLE_LABELS: Record<AnnotationStyle, string> = {
+  highlight: '高亮',
+  underline: '直线',
+  'underline-wavy': '波浪线',
+  'underline-dashed': '虚线',
+  pin: '区域标注',
+};
 
 export interface NormalizedPdfRect {
   x: number; // 0 ~ 1 relative to page width

@@ -9,16 +9,26 @@ import {
   Underline,
   X,
 } from 'lucide-react';
-import { ANCHOR_COLORS } from './SelectionPopover';
+import { ANCHOR_COLORS, WavyUnderlineIcon } from './SelectionPopover';
+import { ANNOTATION_STYLE_LABELS } from '../types';
 import type { AnchorColor, AnnotationStyle } from '../types';
 
 const LS_STYLE_KEY = 'readingbook.lastAnnotationStyle';
 const LS_COLOR_KEY = 'readingbook.lastAnnotationColor';
 
+function isSelectableTextStyle(v: string | null): v is AnnotationStyle {
+  return (
+    v === 'highlight' ||
+    v === 'underline' ||
+    v === 'underline-wavy' ||
+    v === 'underline-dashed'
+  );
+}
+
 function readSavedStyle(): AnnotationStyle {
   try {
     const v = localStorage.getItem(LS_STYLE_KEY);
-    if (v === 'highlight' || v === 'underline') return v;
+    if (isSelectableTextStyle(v)) return v;
   } catch {
     // ignore storage errors
   }
@@ -37,7 +47,7 @@ function readSavedColor(): AnchorColor {
 
 function persistSelectionPrefs(style: AnnotationStyle, color: AnchorColor) {
   try {
-    if (style === 'highlight' || style === 'underline') {
+    if (isSelectableTextStyle(style)) {
       localStorage.setItem(LS_STYLE_KEY, style);
     }
     localStorage.setItem(LS_COLOR_KEY, color);
@@ -167,24 +177,59 @@ export const MobileSelectionDock: React.FC<MobileSelectionDockProps> = ({
       </div>
 
       <div className="mobile-selection-dock__row">
-        <button
-          type="button"
-          className="mobile-selection-dock__style-btn"
-          title={activeStyle === 'highlight' ? '当前高亮，点击切为划线' : '当前划线，点击切为高亮'}
-          onClick={() => {
-            const next: AnnotationStyle =
-              activeStyle === 'highlight' ? 'underline' : 'highlight';
-            setActiveStyle(next);
-            persistSelectionPrefs(next, activeColor);
-          }}
-        >
-          {activeStyle === 'highlight' ? (
-            <Highlighter size={16} />
-          ) : (
-            <Underline size={16} />
-          )}
-          <span>{activeStyle === 'highlight' ? '高亮' : '划线'}</span>
-        </button>
+        <div className="mobile-selection-dock__style-group">
+          <button
+            type="button"
+            className={`mobile-selection-dock__style-btn ${
+              activeStyle === 'highlight' ? 'is-active' : ''
+            }`}
+            title="高亮"
+            onClick={() => {
+              setActiveStyle('highlight');
+              commit({
+                style: 'highlight',
+                color: activeColor,
+                withCard: false,
+              });
+            }}
+          >
+            <Highlighter size={15} />
+          </button>
+          <button
+            type="button"
+            className={`mobile-selection-dock__style-btn ${
+              activeStyle === 'underline' ? 'is-active' : ''
+            }`}
+            title="直线"
+            onClick={() => {
+              setActiveStyle('underline');
+              commit({
+                style: 'underline',
+                color: activeColor,
+                withCard: false,
+              });
+            }}
+          >
+            <Underline size={15} />
+          </button>
+          <button
+            type="button"
+            className={`mobile-selection-dock__style-btn ${
+              activeStyle === 'underline-wavy' ? 'is-active' : ''
+            }`}
+            title="波浪线"
+            onClick={() => {
+              setActiveStyle('underline-wavy');
+              commit({
+                style: 'underline-wavy',
+                color: activeColor,
+                withCard: false,
+              });
+            }}
+          >
+            <WavyUnderlineIcon size={15} />
+          </button>
+        </div>
 
         <div className="mobile-selection-dock__swatches">
           {ANCHOR_COLORS.map((item) => (
@@ -194,7 +239,7 @@ export const MobileSelectionDock: React.FC<MobileSelectionDockProps> = ({
               className={`mobile-selection-dock__swatch-btn ${
                 activeColor === item.id ? 'is-active' : ''
               }`}
-              title={`${item.label}${activeStyle === 'highlight' ? '高亮' : '划线'}`}
+              title={`${item.label}${ANNOTATION_STYLE_LABELS[activeStyle]}`}
               onClick={() => {
                 setActiveColor(item.id);
                 commit({

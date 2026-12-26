@@ -8,7 +8,42 @@ import {
   MessageSquarePlus,
   Underline,
 } from 'lucide-react';
+import { ANNOTATION_STYLE_LABELS } from '../types';
 import type { AnchorColor, AnnotationStyle } from '../types';
+
+export const WavyUnderlineIcon: React.FC<{ size?: number }> = ({ size = 13 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.65"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M4.2 2.8V7.2a3.8 3.8 0 0 0 7.6 0V2.8" />
+    <path d="M2 13.4c1.2-1.3 2.4-1.3 3.6 0s2.4 1.3 3.6 0 2.4-1.3 3.6 0 1.2.6 1.6.2" />
+  </svg>
+);
+
+export const DashedUnderlineIcon: React.FC<{ size?: number }> = ({ size = 13 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.65"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M4.2 2.8V7.2a3.8 3.8 0 0 0 7.6 0V2.8" />
+    <path d="M2.4 13.4h2.4M6.8 13.4h2.4M11.2 13.4h2.4" />
+  </svg>
+);
 
 export const ANCHOR_COLORS: {
   id: AnchorColor;
@@ -25,10 +60,19 @@ export const ANCHOR_COLORS: {
 const LS_STYLE_KEY = 'readingbook.lastAnnotationStyle';
 const LS_COLOR_KEY = 'readingbook.lastAnnotationColor';
 
+function isSelectableTextStyle(v: string | null): v is AnnotationStyle {
+  return (
+    v === 'highlight' ||
+    v === 'underline' ||
+    v === 'underline-wavy' ||
+    v === 'underline-dashed'
+  );
+}
+
 function readSavedStyle(): AnnotationStyle {
   try {
     const v = localStorage.getItem(LS_STYLE_KEY);
-    if (v === 'highlight' || v === 'underline') return v;
+    if (isSelectableTextStyle(v)) return v;
   } catch {
     // ignore storage errors
   }
@@ -47,7 +91,7 @@ function readSavedColor(): AnchorColor {
 
 function persistSelectionPrefs(style: AnnotationStyle, color: AnchorColor) {
   try {
-    if (style === 'highlight' || style === 'underline') {
+    if (isSelectableTextStyle(style)) {
       localStorage.setItem(LS_STYLE_KEY, style);
     }
     localStorage.setItem(LS_COLOR_KEY, color);
@@ -118,6 +162,8 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
       const key = e.key.toLowerCase();
       if (key === 'escape') {
         e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         onDismiss();
       } else if (key === '1' || key === '2' || key === '3' || key === '4') {
         e.preventDefault();
@@ -132,6 +178,10 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
         e.preventDefault();
         setActiveStyle('underline');
         commitAnnotate({ style: 'underline', color: activeColor, withCard: false });
+      } else if (key === 'w') {
+        e.preventDefault();
+        setActiveStyle('underline-wavy');
+        commitAnnotate({ style: 'underline-wavy', color: activeColor, withCard: false });
       } else if (key === 'enter') {
         e.preventDefault();
         commitAnnotate({ style: activeStyle, color: activeColor, withCard: true });
@@ -140,8 +190,8 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
         handleCopy();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStyle, activeColor, quote, onAnnotate, onDismiss]);
 
@@ -166,17 +216,21 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
     >
-      {/* 样式切换：高亮 / 划线 */}
+      {/* 高亮 / 直线 / 波浪线：点击即刻应用当前色，并记住为下次默认样式 */}
       <div className="selection-popover__style-group">
         <button
           type="button"
           className={`selection-popover__icon-btn ${
             activeStyle === 'highlight' ? 'is-active' : ''
           }`}
-          title="高亮模式（快捷键 H 直接高亮）"
+          title="高亮（快捷键 H）"
           onClick={() => {
             setActiveStyle('highlight');
-            persistSelectionPrefs('highlight', activeColor);
+            commitAnnotate({
+              style: 'highlight',
+              color: activeColor,
+              withCard: false,
+            });
           }}
         >
           <Highlighter size={13} />
@@ -186,13 +240,34 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
           className={`selection-popover__icon-btn ${
             activeStyle === 'underline' ? 'is-active' : ''
           }`}
-          title="划线模式（快捷键 U 直接划线）"
+          title="直线（快捷键 U）"
           onClick={() => {
             setActiveStyle('underline');
-            persistSelectionPrefs('underline', activeColor);
+            commitAnnotate({
+              style: 'underline',
+              color: activeColor,
+              withCard: false,
+            });
           }}
         >
           <Underline size={13} />
+        </button>
+        <button
+          type="button"
+          className={`selection-popover__icon-btn ${
+            activeStyle === 'underline-wavy' ? 'is-active' : ''
+          }`}
+          title="波浪线（快捷键 W）"
+          onClick={() => {
+            setActiveStyle('underline-wavy');
+            commitAnnotate({
+              style: 'underline-wavy',
+              color: activeColor,
+              withCard: false,
+            });
+          }}
+        >
+          <WavyUnderlineIcon size={13} />
         </button>
       </div>
 
@@ -208,7 +283,7 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
               activeColor === item.id ? 'is-active' : ''
             }`}
             style={{ background: item.swatch }}
-            title={`${item.label}${activeStyle === 'highlight' ? '高亮' : '划线'}（快捷键 ${item.shortcut}）`}
+            title={`${item.label}${ANNOTATION_STYLE_LABELS[activeStyle]}（快捷键 ${item.shortcut}）`}
             onClick={() => {
               setActiveColor(item.id);
               commitAnnotate({

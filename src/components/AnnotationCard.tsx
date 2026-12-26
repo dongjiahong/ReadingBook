@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { ANCHOR_COLORS } from './SelectionPopover';
+import { ANNOTATION_STYLE_LABELS, isUnderlineStyle } from '../types';
 import type {
   AnchorColor,
   AnnotationCardItem,
@@ -422,7 +423,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
   );
 
   const effectiveAnchorColor: AnchorColor =
-    anchorColor ?? (anchorStyle === 'underline' ? 'green' : 'amber');
+    anchorColor ?? (isUnderlineStyle(anchorStyle) ? 'green' : 'amber');
   const showTextarea = isEditing || !hasBody;
 
   return (
@@ -512,25 +513,33 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = memo(function Annot
                 />
               ))}
             </div>
-            {anchorStyle && anchorStyle !== 'pin' && (
-              <button
-                type="button"
-                className="anno-icon-btn"
-                title={anchorStyle === 'highlight' ? '切换为下划线' : '切换为高亮'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUpdateAnchor(anchorId, {
-                    style: anchorStyle === 'highlight' ? 'underline' : 'highlight',
-                  });
-                }}
-              >
-                {anchorStyle === 'highlight' ? (
-                  <Underline size={11} />
-                ) : (
-                  <Highlighter size={11} />
-                )}
-              </button>
-            )}
+            {anchorStyle && anchorStyle !== 'pin' && (() => {
+              const styleCycle: AnnotationStyle[] = [
+                'highlight',
+                'underline',
+                'underline-wavy',
+                'underline-dashed',
+              ];
+              const curIdx = styleCycle.indexOf(anchorStyle);
+              const nextStyle = styleCycle[(curIdx + 1) % styleCycle.length];
+              return (
+                <button
+                  type="button"
+                  className="anno-icon-btn"
+                  title={`当前${ANNOTATION_STYLE_LABELS[anchorStyle]}，点击切换为${ANNOTATION_STYLE_LABELS[nextStyle]}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUpdateAnchor(anchorId, { style: nextStyle });
+                  }}
+                >
+                  {anchorStyle === 'highlight' ? (
+                    <Underline size={11} />
+                  ) : (
+                    <Highlighter size={11} />
+                  )}
+                </button>
+              );
+            })()}
             <span className="anno-card__action-sep" />
           </>
         )}

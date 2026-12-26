@@ -339,7 +339,11 @@ export const BookPane: React.FC<BookPaneProps> = memo(function BookPane({
               'book-anchor',
               anchor.style === 'highlight'
                 ? 'book-anchor--highlight'
-                : 'book-anchor--underline',
+                : anchor.style === 'underline-wavy'
+                  ? 'book-anchor--underline book-anchor--underline-wavy'
+                  : anchor.style === 'underline-dashed'
+                    ? 'book-anchor--underline book-anchor--underline-dashed'
+                    : 'book-anchor--underline book-anchor--underline-solid',
               anchor.color ? `book-anchor--${anchor.color}` : '',
               isActive ? 'book-anchor--active' : '',
             ]

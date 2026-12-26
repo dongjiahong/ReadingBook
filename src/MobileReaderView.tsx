@@ -60,6 +60,7 @@ import {
   subscribeRemoteSyncUpdates,
   type SyncRuntimeSnapshot,
 } from './services/sync';
+import { ANNOTATION_STYLE_LABELS, isUnderlineStyle } from './types';
 import type {
   AnchorColor,
   AnnotationCardItem,
@@ -729,14 +730,24 @@ export default function MobileReaderView({
     []
   );
 
-  // Restore scroll position (for PDFs, wait until PdfBookPane mounts [data-pdf-page] placeholders)
+  const restoredBookIdRef = useRef<string | null>(null);
+  const initialBookProgressRef = useRef(book.progress);
+  useEffect(() => {
+    restoredBookIdRef.current = null;
+    initialBookProgressRef.current = book.progress;
+  }, [book.id]);
+
+  // Restore scroll position strictly once per opened book (for PDFs, wait until placeholders mount)
   useEffect(() => {
     if (!docReady) return;
     if (docFormat === 'pdf' && !pdfPagesReady) return;
+    if (restoredBookIdRef.current === book.id) return;
+    restoredBookIdRef.current = book.id;
     const target = restoreScrollRef.current;
     restoreScrollRef.current = null;
     activeRestoreTargetRef.current = target;
     userInteractedAfterOpenRef.current = false;
+    const initialProgress = initialBookProgressRef.current;
     const scroller = scrollRef.current;
     if (!scroller) return;
 
@@ -750,7 +761,7 @@ export default function MobileReaderView({
 
     const apply = () => {
       if (userInteractedAfterOpenRef.current) return;
-      applySavedLocator(target, book.progress);
+      applySavedLocator(target, initialProgress);
       const captured = captureReadingAnchor();
       if (captured) readingAnchorRef.current = captured;
     };
@@ -767,7 +778,7 @@ export default function MobileReaderView({
       scroller.removeEventListener('wheel', markUserInteracted);
       scroller.removeEventListener('pointerdown', markUserInteracted);
     };
-  }, [docReady, docFormat, pdfPagesReady, book.progress, applySavedLocator, captureReadingAnchor]);
+  }, [book.id, docReady, docFormat, pdfPagesReady, applySavedLocator, captureReadingAnchor]);
 
   const handlePdfPagesReady = useCallback(() => {
     setPdfPagesReady(true);
@@ -1074,8 +1085,8 @@ export default function MobileReaderView({
           kind,
         };
         setAnchors((prev) => [...prev, newAnchor]);
-        setActiveAnchorId(anchorId);
-        showToast(anchorMeta.style === 'underline' ? '已添加划线' : '已添加高亮');
+        setActiveAnchorId(null);
+        showToast(`已添加${ANNOTATION_STYLE_LABELS[anchorMeta.style] ?? '标注'}`);
         return;
       }
 
@@ -1313,7 +1324,7 @@ export default function MobileReaderView({
             kind:
               nextStyle === 'highlight'
                 ? 'review'
-                : nextStyle === 'underline'
+                : isUnderlineStyle(nextStyle)
                   ? 'revision'
                   : a.kind,
           };

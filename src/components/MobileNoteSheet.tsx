@@ -13,7 +13,12 @@ import {
   Underline,
   X,
 } from 'lucide-react';
-import { ANCHOR_COLORS } from './SelectionPopover';
+import {
+  ANCHOR_COLORS,
+  DashedUnderlineIcon,
+  WavyUnderlineIcon,
+} from './SelectionPopover';
+import { ANNOTATION_STYLE_LABELS, isUnderlineStyle } from '../types';
 import type {
   AnchorColor,
   AnnotationCardItem,
@@ -199,9 +204,7 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
   if (!anchor) return null;
 
   const curColor: AnchorColor =
-    anchor.color ?? (anchor.style === 'underline' ? 'green' : 'amber');
-  const nextStyle: AnnotationStyle =
-    anchor.style === 'highlight' ? 'underline' : 'highlight';
+    anchor.color ?? (isUnderlineStyle(anchor.style) ? 'green' : 'amber');
   const keyboardOpen = keyboardMetrics.insetBottom > 0;
 
   const sheetStyle: React.CSSProperties = {
@@ -295,18 +298,28 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
               />
             ))}
             {anchor.style !== 'pin' && (
-              <button
-                type="button"
-                className="mobile-sheet__icon-btn"
-                title={nextStyle === 'underline' ? '改为下划线' : '改为高亮'}
-                onClick={() => onUpdateAnchor(anchor.id, { style: nextStyle })}
-              >
-                {nextStyle === 'underline' ? (
-                  <Underline size={15} />
-                ) : (
-                  <Highlighter size={15} />
-                )}
-              </button>
+              <div className="mobile-selection-dock__style-group">
+                {(
+                  [
+                    { id: 'highlight', label: '高亮', icon: <Highlighter size={14} /> },
+                    { id: 'underline', label: '直线', icon: <Underline size={14} /> },
+                    { id: 'underline-wavy', label: '波浪线', icon: <WavyUnderlineIcon size={14} /> },
+                    { id: 'underline-dashed', label: '虚线', icon: <DashedUnderlineIcon size={14} /> },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`mobile-selection-dock__style-btn ${
+                      anchor.style === item.id ? 'is-active' : ''
+                    }`}
+                    title={`改为${item.label}`}
+                    onClick={() => onUpdateAnchor(anchor.id, { style: item.id })}
+                  >
+                    {item.icon}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
@@ -372,7 +385,7 @@ export const MobileNoteSheet: React.FC<MobileNoteSheetProps> = ({
 
           {treeNodes.length === 0 ? (
             <div className="mobile-sheet__empty-card">
-              <p>这是一条纯{anchor.style === 'underline' ? '划线' : '高亮'}标注，尚未添加笔记。</p>
+              <p>这是一条纯{ANNOTATION_STYLE_LABELS[anchor.style] ?? '划线'}标注，尚未添加笔记。</p>
               <button
                 type="button"
                 className="mobile-sheet__promote-btn"

@@ -34,7 +34,11 @@ import {
 import { AnchorMinimap } from './components/AnchorMinimap';
 import { AnnotationCard } from './components/AnnotationCard';
 import { BookPane } from './components/BookPane';
-import { ANCHOR_COLORS } from './components/SelectionPopover';
+import {
+  ANCHOR_COLORS,
+  DashedUnderlineIcon,
+  WavyUnderlineIcon,
+} from './components/SelectionPopover';
 import type { QuickCommand, SearchResultAction } from './components/SearchModal';
 import { SyncStatusBadge } from './components/SyncStatusBadge';
 import {
@@ -66,6 +70,7 @@ const TtsPlayerBar = lazy(() =>
 const PdfBookPane = lazy(() =>
   import('./components/PdfBookPane').then((m) => ({ default: m.PdfBookPane }))
 );
+import { isUnderlineStyle } from './types';
 import type {
   AnchorColor,
   AnnotationCardItem,
@@ -475,17 +480,7 @@ export default function ReaderView({
     };
   }, [epubImageLoader]);
 
-  // Close image lightbox on Escape key
-  useEffect(() => {
-    if (!previewImage) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closePreviewImage();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [previewImage, closePreviewImage]);
+  // Image lightbox Escape is handled by the unified prioritized Escape listener below.
 
   // Release in-memory thumbnail URLs and preview URL when leaving the book
   useEffect(() => {
@@ -1056,7 +1051,7 @@ export default function ReaderView({
             kind:
               nextStyle === 'highlight'
                 ? 'review'
-                : nextStyle === 'underline'
+                : isUnderlineStyle(nextStyle)
                   ? 'revision'
                   : a.kind,
           };
@@ -1075,14 +1070,9 @@ export default function ReaderView({
       if (target.closest('[data-anchor-id]')) return;
       setAnchorActions(null);
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAnchorActions(null);
-    };
     window.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [anchorActions]);
 
@@ -2069,16 +2059,28 @@ export default function ReaderView({
     };
   }, [book.id]);
 
-  // Restore the reading position once layout has settled, and auto-align drifted cards on open.
+  const restoredBookIdRef = useRef<string | null>(null);
+  const realignDriftedCardsRef = useRef(realignDriftedCardsIfNeeded);
+  realignDriftedCardsRef.current = realignDriftedCardsIfNeeded;
+  const initialBookProgressRef = useRef(book.progress);
+  useEffect(() => {
+    restoredBookIdRef.current = null;
+    initialBookProgressRef.current = book.progress;
+  }, [book.id]);
+
+  // Restore the reading position strictly once per opened book once layout has settled.
   // For PDFs, wait until PdfBookPane has loaded and mounted [data-pdf-page] placeholders.
   useEffect(() => {
     if (!docReady) return;
     if (docFormat === 'pdf' && !pdfPagesReady) return;
+    if (restoredBookIdRef.current === book.id) return;
+    restoredBookIdRef.current = book.id;
     const target = restoreScrollRef.current;
     restoreScrollRef.current = null;
     activeRestoreTargetRef.current = target;
     userInteractedAfterOpenRef.current = false;
-    setReadingProgress(book.progress ?? 0);
+    const initialProgress = initialBookProgressRef.current;
+    setReadingProgress(initialProgress ?? 0);
     const el = unifiedScrollRef.current;
     if (!el) return;
 
@@ -2091,10 +2093,10 @@ export default function ReaderView({
 
     const apply = () => {
       if (userInteractedAfterOpenRef.current) return;
-      applySavedLocator(target, book.progress);
+      applySavedLocator(target, initialProgress);
       if (pendingInitialAlignRef.current) {
         pendingInitialAlignRef.current = false;
-        realignDriftedCardsIfNeeded();
+        realignDriftedCardsRef.current();
       }
       bumpSync();
     };
@@ -2108,12 +2110,11 @@ export default function ReaderView({
       el.removeEventListener('pointerdown', markUserInteracted);
     };
   }, [
+    book.id,
     docReady,
     docFormat,
     pdfPagesReady,
-    book.progress,
     applySavedLocator,
-    realignDriftedCardsIfNeeded,
     bumpSync,
   ]);
 
@@ -2226,9 +2227,6 @@ export default function ReaderView({
 
   useEffect(() => {
     if (!showToc) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowToc(false);
-    };
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (target.closest('.toc-panel')) return;
@@ -2236,19 +2234,14 @@ export default function ReaderView({
       if (target.closest('.search-modal-backdrop')) return;
       setShowToc(false);
     };
-    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('mousedown', onMouseDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onMouseDown);
     };
   }, [showToc]);
 
   useEffect(() => {
     if (!showReviewDrawer) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowReviewDrawer(false);
-    };
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (target.closest('.review-drawer')) return;
@@ -2256,22 +2249,77 @@ export default function ReaderView({
       if (target.closest('.search-modal-backdrop')) return;
       setShowReviewDrawer(false);
     };
-    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('mousedown', onMouseDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onMouseDown);
     };
   }, [showReviewDrawer]);
 
+  // 统一分层的 Escape 关闭逻辑：每次按 Esc 只关闭当前最顶层浮层/抽屉/选卡
   useEffect(() => {
-    if (!pdfCropMode) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPdfCropMode(false);
+    const onEscapeKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        annotatingImage ||
+        showSearch ||
+        showGallery ||
+        showNotesDrawer ||
+        document.querySelector('.settings-backdrop, .selection-popover')
+      ) {
+        return;
+      }
+      if (previewImage) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePreviewImage();
+      } else if (anchorActions) {
+        e.preventDefault();
+        e.stopPropagation();
+        setAnchorActions(null);
+      } else if (pdfCropMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPdfCropMode(false);
+      } else if (showToc) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowToc(false);
+      } else if (showReviewDrawer) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowReviewDrawer(false);
+        setDrawerTagFilter(null);
+      } else if (selectedCardId) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedCardId(null);
+        setActiveAnchorId(null);
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pdfCropMode]);
+    window.addEventListener('keydown', onEscapeKeyDown);
+    return () => window.removeEventListener('keydown', onEscapeKeyDown);
+  }, [
+    annotatingImage,
+    showSearch,
+    showGallery,
+    showNotesDrawer,
+    previewImage,
+    closePreviewImage,
+    anchorActions,
+    pdfCropMode,
+    showToc,
+    showReviewDrawer,
+    selectedCardId,
+  ]);
 
   // 缓存正文段落 / PDF 页面节点数组，消除滚动时的全 DOM 树 querySelectorAll 遍历
   const bookNodesCacheRef = useRef<HTMLElement[] | null>(null);
@@ -2592,7 +2640,7 @@ export default function ReaderView({
         kind: anchorMeta.style === 'highlight' ? 'review' : 'revision',
       };
       setAnchors((prev) => [...prev, newAnchor]);
-      setActiveAnchorId(newAnchor.id);
+      setActiveAnchorId(null);
     },
     [pushUndoSnapshot]
   );
@@ -2970,9 +3018,6 @@ export default function ReaderView({
         } else {
           handleToggleCollapse(selectedCardId);
         }
-      } else if (e.key === 'Escape') {
-        setSelectedCardId(null);
-        setActiveAnchorId(null);
       }
     };
     window.addEventListener('keydown', onCardKeyDown);
@@ -3844,24 +3889,51 @@ export default function ReaderView({
         (() => {
           const anchor = anchors.find((a) => a.id === anchorActions.anchorId);
           if (!anchor) return null;
-          const halfWidth = 152;
+          const halfWidth = 198;
           const left = Math.min(
             Math.max(anchorActions.x, halfWidth + 8),
             window.innerWidth - halfWidth - 8
           );
           const curColor: AnchorColor =
-            anchor.color ?? (anchor.style === 'underline' ? 'green' : 'amber');
-          const nextStyle: AnnotationStyle =
-            anchor.style === 'highlight' ? 'underline' : 'highlight';
+            anchor.color ?? (isUnderlineStyle(anchor.style) ? 'green' : 'amber');
+          const placeBelow = anchorActions.y < 104;
+          const top = placeBelow
+            ? Math.min(window.innerHeight - 54, anchorActions.y + 26)
+            : Math.max(56, anchorActions.y - 10);
           return (
             <div
-              className="anchor-actions-popover"
+              className={`anchor-actions-popover ${
+                placeBelow ? 'anchor-actions-popover--below' : ''
+              }`}
               style={{
                 left: `${left}px`,
-                top: `${Math.max(56, anchorActions.y - 10)}px`,
+                top: `${top}px`,
               }}
               onMouseDown={(e) => e.stopPropagation()}
             >
+              <div className="selection-popover__style-group">
+                {(
+                  [
+                    { id: 'highlight', label: '高亮', icon: <Highlighter size={13} /> },
+                    { id: 'underline', label: '直线', icon: <Underline size={13} /> },
+                    { id: 'underline-wavy', label: '波浪线', icon: <WavyUnderlineIcon size={13} /> },
+                    { id: 'underline-dashed', label: '虚线', icon: <DashedUnderlineIcon size={13} /> },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`selection-popover__icon-btn ${
+                      anchor.style === item.id ? 'is-active' : ''
+                    }`}
+                    title={`改为${item.label}`}
+                    onClick={() => handleUpdateAnchor(anchor.id, { style: item.id })}
+                  >
+                    {item.icon}
+                  </button>
+                ))}
+              </div>
+              <div className="selection-popover__sep" />
               <div className="selection-popover__swatches">
                 {ANCHOR_COLORS.map((item) => (
                   <button
@@ -3877,18 +3949,6 @@ export default function ReaderView({
                 ))}
               </div>
               <div className="selection-popover__sep" />
-              <button
-                type="button"
-                className="selection-popover__icon-btn"
-                title={nextStyle === 'underline' ? '改为下划线' : '改为高亮'}
-                onClick={() => handleUpdateAnchor(anchor.id, { style: nextStyle })}
-              >
-                {nextStyle === 'underline' ? (
-                  <Underline size={13} />
-                ) : (
-                  <Highlighter size={13} />
-                )}
-              </button>
               <button
                 type="button"
                 className="selection-popover__btn selection-popover__btn--primary"

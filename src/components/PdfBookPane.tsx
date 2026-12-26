@@ -1140,25 +1140,58 @@ const PdfPageView: React.FC<PdfPageViewProps> = memo(function PdfPageView({
                           rose: isActive ? 'rgba(225, 29, 72, 0.34)' : 'rgba(225, 29, 72, 0.18)',
                           blue: isActive ? 'rgba(37, 99, 235, 0.34)' : 'rgba(37, 99, 235, 0.18)',
                         };
-                        if (anchor.style === 'highlight') return bgMap[c];
-                        return isActive ? bgMap[c] : 'transparent';
-                      })(),
-                  border: isPin ? '1.5px solid #2563eb' : undefined,
-                  borderRadius: isPin ? '4px' : '2px',
-                  borderBottom: isPin
-                    ? undefined
-                    : (() => {
-                        const c = anchor.color ?? (anchor.style === 'highlight' ? 'amber' : 'green');
-                        const lineMap = {
-                          amber: '#d49b1a',
-                          green: '#1a8f5c',
-                          rose: '#e11d48',
-                          blue: '#2563eb',
+                        const underlineActiveMap = {
+                          amber: 'rgba(212, 155, 26, 0.1)',
+                          green: 'rgba(22, 163, 74, 0.1)',
+                          rose: 'rgba(225, 29, 72, 0.09)',
+                          blue: 'rgba(37, 99, 235, 0.09)',
                         };
-                        return anchor.style === 'highlight'
-                          ? `2px solid ${lineMap[c]}`
-                          : `1.5px dashed ${lineMap[c]}`;
+                        if (anchor.style === 'highlight') return bgMap[c];
+                        return isActive ? underlineActiveMap[c] : 'transparent';
                       })(),
+                    border: isPin ? '1.5px solid #2563eb' : undefined,
+                    borderRadius: isPin ? '4px' : '2px',
+                    borderBottom:
+                      isPin || anchor.style === 'underline-wavy'
+                        ? undefined
+                        : (() => {
+                            const c =
+                              anchor.color ??
+                              (anchor.style === 'highlight' ? 'amber' : 'green');
+                            const lineMap = {
+                              amber: '#d49b1a',
+                              green: '#1a8f5c',
+                              rose: '#e11d48',
+                              blue: '#2563eb',
+                            };
+                            if (anchor.style === 'highlight') {
+                              return `2px solid ${lineMap[c]}`;
+                            }
+                            if (anchor.style === 'underline-dashed') {
+                              return `2px dashed ${lineMap[c]}`;
+                            }
+                            return `2px solid ${lineMap[c]}`;
+                          })(),
+                    backgroundImage:
+                      anchor.style === 'underline-wavy'
+                        ? (() => {
+                            const c = anchor.color ?? 'green';
+                            const lineMap = {
+                              amber: '#d49b1a',
+                              green: '#1a8f5c',
+                              rose: '#e11d48',
+                              blue: '#2563eb',
+                            };
+                            const stroke = encodeURIComponent(lineMap[c]);
+                            return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='5' viewBox='0 0 12 5'%3E%3Cpath d='M0 3.4 Q3 0.6 6 3.4 T12 3.4' fill='none' stroke='${stroke}' stroke-width='1.85' stroke-linecap='round'/%3E%3C/svg%3E")`;
+                          })()
+                        : undefined,
+                    backgroundRepeat:
+                      anchor.style === 'underline-wavy' ? 'repeat-x' : undefined,
+                    backgroundPosition:
+                      anchor.style === 'underline-wavy' ? 'left bottom' : undefined,
+                    backgroundSize:
+                      anchor.style === 'underline-wavy' ? '12px 5px' : undefined,
                   cursor: 'pointer',
                   pointerEvents: 'auto',
                 }}

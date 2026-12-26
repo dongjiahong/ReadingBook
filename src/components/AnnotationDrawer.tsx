@@ -44,7 +44,14 @@ interface ReviewEntry {
 function resolveAnchorColor(anchor?: BookAnchor): AnchorColor {
   if (!anchor) return 'blue';
   if (anchor.color) return anchor.color;
-  if (anchor.style === 'underline' || anchor.kind === 'revision') return 'green';
+  if (
+    anchor.style === 'underline' ||
+    anchor.style === 'underline-wavy' ||
+    anchor.style === 'underline-dashed' ||
+    anchor.kind === 'revision'
+  ) {
+    return 'green';
+  }
   if (anchor.kind === 'thought') return 'blue';
   return 'amber';
 }

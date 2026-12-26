@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { isUnderlineStyle } from '../types';
 import type { AnchorColor, BookAnchor, BookParagraph, DocFormat } from '../types';
 
 interface AnchorMinimapProps {
@@ -18,7 +19,7 @@ const COLOR_HEX: Record<AnchorColor, string> = {
 
 function resolveColor(anchor: BookAnchor): AnchorColor {
   if (anchor.color) return anchor.color;
-  if (anchor.style === 'underline' || anchor.kind === 'revision') return 'green';
+  if (isUnderlineStyle(anchor.style) || anchor.kind === 'revision') return 'green';
   if (anchor.kind === 'thought') return 'blue';
   return 'amber';
 }

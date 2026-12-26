@@ -355,15 +355,19 @@ export const BookNotesDrawer: React.FC<BookNotesDrawerProps> = ({
   useEffect(() => {
     if (!open || isMobile) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')
       ) {
+        e.preventDefault();
+        e.stopPropagation();
         target.blur();
         return;
       }
+      e.preventDefault();
+      e.stopPropagation();
       if (showChapterPicker) {
         setShowChapterPicker(false);
         return;
