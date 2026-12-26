@@ -20,12 +20,14 @@ ARCH := $(if $(filter arm64,$(UNAME_M)),aarch64,$(UNAME_M))
 ANDROID ?= 1
 NOTES ?=
 ADB ?=
+FORCE ?= 0
 
 APP_BUNDLE := src-tauri/target/release/bundle/macos/ReadingBook.app
+MAC_INSTALL_DIR := /Applications/ReadingBook.app
 DMG_DIR := src-tauri/target/release/bundle/dmg
 APP_ZIP := /tmp/ReadingBook.app.zip
 
-.PHONY: help version dev check build preview mac dmg android android-install package bump release clean clean-all
+.PHONY: help version dev check build preview mac dmg install-mac android android-install install-android package bump release clean clean-all
 
 help: ## 显示可用命令与示例
 	@echo "ReadingBook Makefile (当前版本: v$(CUR_VER))"
@@ -38,9 +40,10 @@ help: ## 显示可用命令与示例
 	@echo "  make dev                                # 启动桌面开发模式"
 	@echo "  make check                              # 前端 TS + Rust 编译检查"
 	@echo "  make mac                                # 打包 macOS .dmg 与 .app.zip"
+	@echo "  make install-mac                        # 安装 macOS 应用（已编译则直接安装，FORCE=1 强制重编）"
 	@echo "  make android                            # 打包并签名 Android Release APK"
-	@echo "  make android-install                    # 打包并安装到已连接 ADB 设备"
-	@echo "  make android-install ADB=192.168.1.50:5555"
+	@echo "  make install-android                    # 安装 Android APK（已编译则直接安装，FORCE=1 强制重编）"
+	@echo "  make install-android ADB=192.168.1.50:5555"
 	@echo "  make bump v=0.4.3                       # 仅同步三处版本号"
 	@echo "  make release v=0.4.3                    # 一键发版（macOS + Android + Tag + GitHub Release）"
 	@echo "  make release v=0.4.3 ANDROID=0          # 一键发版（仅 macOS，跳过 Android）"
@@ -79,14 +82,35 @@ dmg: ## 打包 macOS .app、.dmg（hdiutil）并生成 .app.zip
 	@echo "  - $(DMG_DIR)/ReadingBook_$$(node -p "require('./package.json').version")_$(ARCH).dmg"
 	@echo "  - $(APP_ZIP)"
 
+install-mac: ## 安装 macOS 应用到 /Applications（已编译则跳过编译，FORCE=1 可强制重编）
+	@if [[ "$(FORCE)" == "1" || ! -d "$(APP_BUNDLE)" ]]; then \
+		echo "=== 未检测到已编译的 $(APP_BUNDLE)（或已指定 FORCE=1），开始编译 ==="; \
+		$(MAKE) --no-print-directory mac; \
+	else \
+		echo "=== 检测到已编译的 $(APP_BUNDLE)，跳过编译直接安装 ==="; \
+	fi
+	@osascript -e 'tell application "ReadingBook" to quit' >/dev/null 2>&1 || true
+	@pkill -x ReadingBook >/dev/null 2>&1 || true
+	@sleep 0.5
+	@echo "=== 安装到 $(MAC_INSTALL_DIR) ==="
+	@rm -rf "$(MAC_INSTALL_DIR)"
+	@ditto "$(APP_BUNDLE)" "$(MAC_INSTALL_DIR)"
+	@xattr -dr com.apple.quarantine "$(MAC_INSTALL_DIR)" >/dev/null 2>&1 || true
+	@echo "安装完成，正在启动 ReadingBook..."
+	@open -a "$(MAC_INSTALL_DIR)"
+
 android: ## 打包并签名 Android arm64 Release APK
 	@./scripts/build-android.sh
 
-android-install: ## 打包签名 Android Release APK 并通过 ADB 安装启动（可选 ADB=ip:port）
-	@if [[ -n "$(ADB)" ]]; then \
-		./scripts/build-android.sh --install "$(ADB)"; \
+install-android: android-install ## 安装 Android Release APK 到设备（已编译则跳过编译，可选 ADB=ip:port FORCE=1）
+
+android-install: ## 安装 Android Release APK 并通过 ADB 启动（已编译则跳过编译，可选 ADB=ip:port FORCE=1）
+	@INSTALL_FLAG="--install-only"; \
+	if [[ "$(FORCE)" == "1" ]]; then INSTALL_FLAG="--install"; fi; \
+	if [[ -n "$(ADB)" ]]; then \
+		./scripts/build-android.sh "$$INSTALL_FLAG" "$(ADB)"; \
 	else \
-		./scripts/build-android.sh --install; \
+		./scripts/build-android.sh "$$INSTALL_FLAG"; \
 	fi
 
 package: mac android ## 同时打包 macOS 与 Android 安装包（不提交、不发版）

@@ -4,19 +4,29 @@ set -euo pipefail
 # One-click Tauri 2 Android (arm64) release APK build + signing + optional WiFi ADB install.
 #
 # Usage:
-#   ./scripts/build-android.sh                             # Build & sign arm64 release APK
-#   ./scripts/build-android.sh --install                   # Build, sign & install to connected adb device
-#   ./scripts/build-android.sh --install 192.168.1.50:5555 # Connect via WiFi ADB and install
+#   ./scripts/build-android.sh                                  # Build & sign arm64 release APK
+#   ./scripts/build-android.sh --install                        # Build, sign & install to connected adb device
+#   ./scripts/build-android.sh --install 192.168.1.50:5555      # Connect via WiFi ADB and install
+#   ./scripts/build-android.sh --install-only [ip:port]         # Install existing signed APK directly if present
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 DO_INSTALL=false
+INSTALL_ONLY=false
 ADB_TARGET=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --install)
       DO_INSTALL=true
+      if [[ $# -ge 2 && "$2" != --* ]]; then
+        ADB_TARGET="$2"
+        shift
+      fi
+      ;;
+    --install-only)
+      DO_INSTALL=true
+      INSTALL_ONLY=true
       if [[ $# -ge 2 && "$2" != --* ]]; then
         ADB_TARGET="$2"
         shift
@@ -47,6 +57,32 @@ if [[ -z "${ANDROID_HOME:-}" ]]; then
   exit 1
 fi
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+
+APK_ROOT="$ROOT_DIR/src-tauri/gen/android/app/build/outputs/apk"
+
+install_apk_to_device() {
+  local apk_path="$1"
+  if [[ -n "$ADB_TARGET" ]]; then
+    echo "[STEP] Connecting to WiFi ADB device $ADB_TARGET..."
+    adb connect "$ADB_TARGET"
+  fi
+  echo "[STEP] Installing release APK to device: $apk_path"
+  adb devices
+  adb install -r "$apk_path"
+  echo "[STEP] Launching ReadingBook on phone..."
+  adb shell monkey -p com.readingbook.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+  echo "[DONE] ReadingBook release APK installed and launched!"
+}
+
+if [[ "$INSTALL_ONLY" == "true" ]]; then
+  EXISTING_APK="$(find "$APK_ROOT" -path '*/release/*-signed.apk' -type f 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$EXISTING_APK" && -f "$EXISTING_APK" ]]; then
+    echo "[SKIP] Found pre-built signed APK, skipping build: $EXISTING_APK"
+    install_apk_to_device "$EXISTING_APK"
+    exit 0
+  fi
+  echo "[INFO] No pre-built signed APK found, building now..."
+fi
 
 if [[ -z "${NDK_HOME:-}" && -d "$ANDROID_HOME/ndk" ]]; then
   LATEST_NDK="$(ls -1 "$ANDROID_HOME/ndk" | sort -V | tail -n 1)"
@@ -168,14 +204,5 @@ echo "[OK] Built & signed release APK: $SIGNED_APK"
 
 # 5. Optional WiFi ADB install
 if [[ "$DO_INSTALL" == "true" ]]; then
-  if [[ -n "$ADB_TARGET" ]]; then
-    echo "[STEP] Connecting to WiFi ADB device $ADB_TARGET..."
-    adb connect "$ADB_TARGET"
-  fi
-  echo "[STEP] Installing release APK to device..."
-  adb devices
-  adb install -r "$SIGNED_APK"
-  echo "[STEP] Launching ReadingBook on phone..."
-  adb shell monkey -p com.readingbook.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
-  echo "[DONE] ReadingBook release APK installed and launched!"
+  install_apk_to_device "$SIGNED_APK"
 fi
