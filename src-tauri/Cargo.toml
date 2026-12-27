@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.7.4"
+version = "0.7.5"
 description = "ReadingBook - immersive reader with infinite annotation canvas"
 authors = ["aidan"]
 license = ""
