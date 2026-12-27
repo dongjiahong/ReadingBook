@@ -51,6 +51,7 @@ function newBookId(): string {
 async function inspectPdf(file: File): Promise<{
   title: string;
   author: string;
+  numPages: number;
   cover: Blob | null;
 }> {
   const pdfjs = await loadPdfjs();
@@ -60,6 +61,7 @@ async function inspectPdf(file: File): Promise<{
     doc = await loadingTask.promise;
     const meta = await doc.getMetadata().catch(() => null);
     const info = meta?.info as { Title?: string; Author?: string } | undefined;
+    const numPages = doc.numPages;
 
     const page = await doc.getPage(1);
     const baseViewport = page.getViewport({ scale: 1 });
@@ -83,10 +85,29 @@ async function inspectPdf(file: File): Promise<{
     return {
       title: info?.Title?.trim() || file.name.replace(/\.pdf$/i, ''),
       author: info?.Author?.trim() || '',
+      numPages,
       cover,
     };
   } finally {
     await loadingTask.destroy();
+  }
+}
+
+/** Lightweight page-count reader for backfilling legacy PDFs without stored page counts. */
+export async function getPdfPageCount(book: BookRecord): Promise<number | null> {
+  if (book.format !== 'pdf' || !book.filePath) return null;
+  try {
+    const bytes = await readFile(book.filePath, { baseDir: BaseDirectory.AppData });
+    const pdfjs = await loadPdfjs();
+    const loadingTask = pdfjs.getDocument({ data: bytes });
+    try {
+      const doc = await loadingTask.promise;
+      return doc.numPages > 0 ? doc.numPages : null;
+    } finally {
+      await loadingTask.destroy();
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -183,6 +204,7 @@ export async function importBookFromPath(sourcePath: string): Promise<BookRecord
     const inspected = await inspectPdf(file);
     title = inspected.title;
     author = inspected.author;
+    totalParagraphs = inspected.numPages;
     if (inspected.cover) {
       coverBytes = new Uint8Array(await inspected.cover.arrayBuffer());
       coverExt = 'jpg';

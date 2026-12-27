@@ -599,9 +599,41 @@
     gap: 16px 12px;
   }
 
-  .book-card__delete {
-    opacity: 0;
-    pointer-events: none;
+  .shelf__group-btn {
+    height: 30px;
+    padding: 0 10px;
+  }
+
+  .shelf-group-head__actions {
+    opacity: 1;
+    gap: 4px;
+  }
+
+  .shelf-group-head__btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .book-card__more {
+    opacity: 0.85;
+    width: 24px;
+    height: 24px;
+    background: rgba(15, 23, 42, 0.52);
+  }
+
+  .shelf25d-spine__more {
+    opacity: 0.82;
+    width: 22px;
+    height: 20px;
+  }
+
+  .book-card__menu-item {
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+
+  .shelf25d-bookend__popover {
+    min-width: 144px;
   }
 
   /* Gallery & Flashcard fullscreen modal: respect Android status bar & macOS narrow titlebar */
@@ -1531,12 +1563,15 @@
   min-width: 104px;
   padding: 4px;
   border-radius: 11px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+  background: var(--popover-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  animation: popover-in 140ms var(--ease-out);
 }
 
 .tts-mini-popover--speed {
@@ -1549,17 +1584,17 @@
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: var(--text-main);
+  color: var(--popover-text);
   font-size: 12px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  transition: background 0.12s, color 0.12s;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
 .tts-mini-popover__item:hover {
-  background: var(--hover-bg);
+  background: var(--popover-hover);
 }
 
 .tts-mini-popover__item.is-active {
@@ -3633,15 +3668,6 @@
   padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
 }
 
-/* Mobile Shelf Card More Menu Button: subtle, non-intrusive */
-@media (max-width: 768px) {
-  .book-card__more {
-    opacity: 0.85;
-    width: 24px;
-    height: 24px;
-    background: rgba(15, 23, 42, 0.52);
-  }
-}
 
 /* ---------- Mobile Long-Form Book Notes Sheet ---------- */
 .mobile-topbar__notes-btn {

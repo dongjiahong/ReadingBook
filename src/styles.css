@@ -2071,7 +2071,7 @@ body,
   background: var(--text-main);
   color: var(--bg-surface);
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: opacity 150ms var(--ease-out);
 }
 
 .shelf__import:hover:not(:disabled) {
@@ -2120,7 +2120,7 @@ body,
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  transition: border-color 0.15s;
+  transition: border-color 150ms var(--ease-out);
 }
 
 .shelf__search:focus-within {
@@ -2186,7 +2186,7 @@ body,
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
 .shelf__sort-btn:hover {
@@ -2293,7 +2293,7 @@ body,
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
-  transition: background 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background 150ms var(--ease-out);
 }
 
 .shelf-table__row:last-child {
@@ -2932,12 +2932,14 @@ body,
 }
 
 .confirm-dialog__cancel,
+.confirm-dialog__primary,
 .confirm-dialog__danger {
   font-size: 12px;
   font-weight: 500;
   padding: 6px 14px;
   border-radius: 7px;
   cursor: pointer;
+  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), opacity 150ms var(--ease-out);
 }
 
 .confirm-dialog__cancel {
@@ -2948,6 +2950,22 @@ body,
 
 .confirm-dialog__cancel:hover {
   background: var(--hover-bg);
+}
+
+.confirm-dialog__primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.confirm-dialog__primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.confirm-dialog__primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .confirm-dialog__danger {
@@ -4763,7 +4781,7 @@ input:focus-visible {
   color: #ffffff;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s, background 0.15s;
+  transition: opacity 150ms var(--ease-out), background 150ms var(--ease-out);
 }
 
 .book-card:hover .book-card__more,
@@ -4779,16 +4797,19 @@ input:focus-visible {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  min-width: 112px;
+  min-width: 124px;
   padding: 4px;
   border-radius: 9px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  background: var(--popover-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;
   z-index: 20;
+  animation: popover-in 140ms var(--ease-out);
 }
 
 .book-card__menu-item {
@@ -4800,24 +4821,26 @@ input:focus-visible {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-main);
+  color: var(--popover-text);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
 .book-card__menu-item:hover {
-  background: var(--hover-bg);
+  background: var(--popover-hover);
 }
 
 .book-card__menu-item.is-danger {
-  color: #dc2626;
+  color: var(--popover-danger);
 }
 
 .book-card__menu-item.is-danger:hover {
-  background: rgba(220, 38, 38, 0.1);
+  background: var(--popover-danger-hover-bg);
+  color: var(--popover-danger-hover-text);
 }
 
 .shelf-edit-dialog {
@@ -6286,4 +6309,1061 @@ input:focus-visible {
 }
 
 
+
+
+/* ---------- Architectural 2.5D Bookshelf & Index Divider Theme Tokens ---------- */
+:root {
+  --shelf-ledge-top: #f5f4f1;
+  --shelf-ledge-front-a: #eae8e2;
+  --shelf-ledge-front-b: #dcd9d0;
+  --shelf-ledge-border: rgba(0, 0, 0, 0.08);
+  --shelf-ledge-highlight: rgba(255, 255, 255, 0.9);
+  --shelf-ledge-shadow: 0 14px 24px -10px rgba(0, 0, 0, 0.16), 0 3px 6px rgba(0, 0, 0, 0.06);
+  --shelf-pages-bg: linear-gradient(90deg, #e7e3da 0%, #f7f5f0 32%, #e9e5dc 62%, #f5f2eb 100%);
+  --shelf-pages-line: rgba(0, 0, 0, 0.08);
+  --bookend-stem-a: #d8d5ce;
+  --bookend-stem-b: #b9b5ac;
+  --bookend-flag-bg: #ffffff;
+  --bookend-flag-border: rgba(0, 0, 0, 0.12);
+  --bookend-flag-shadow: 0 3px 10px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --bookend-accent: #52525b;
+  --bookend-foot: #c9c5bc;
+}
+
+.theme-paper {
+  --shelf-ledge-top: #f2ede3;
+  --shelf-ledge-front-a: #e5dfd1;
+  --shelf-ledge-front-b: #d6cebd;
+  --shelf-ledge-border: rgba(33, 45, 48, 0.11);
+  --shelf-ledge-highlight: rgba(255, 253, 248, 0.78);
+  --shelf-ledge-shadow: 0 14px 24px -10px rgba(33, 45, 48, 0.18), 0 3px 6px rgba(33, 45, 48, 0.07);
+  --shelf-pages-bg: linear-gradient(90deg, #e3ddd0 0%, #f5f1e7 36%, #e6e0d3 68%, #f3efe4 100%);
+  --bookend-stem-a: #d6cebe;
+  --bookend-stem-b: #b7ad9a;
+  --bookend-flag-bg: #fbf8f2;
+  --bookend-flag-border: rgba(33, 45, 48, 0.14);
+  --bookend-flag-shadow: 0 3px 10px rgba(33, 45, 48, 0.09), 0 1px 2px rgba(33, 45, 48, 0.05);
+  --bookend-accent: #2f5d62;
+  --bookend-foot: #c4baaa;
+}
+
+.theme-sepia {
+  --shelf-ledge-top: #f1e8d4;
+  --shelf-ledge-front-a: #e2d6bc;
+  --shelf-ledge-front-b: #d0c0a0;
+  --shelf-ledge-border: rgba(58, 52, 42, 0.14);
+  --shelf-ledge-highlight: rgba(255, 250, 236, 0.65);
+  --shelf-ledge-shadow: 0 14px 26px -10px rgba(58, 52, 42, 0.22), 0 3px 6px rgba(58, 52, 42, 0.09);
+  --shelf-pages-bg: linear-gradient(90deg, #dfd4bd 0%, #f4ebd8 36%, #e2d7c0 68%, #f0e6d2 100%);
+  --bookend-stem-a: #cfbda0;
+  --bookend-stem-b: #ae9874;
+  --bookend-flag-bg: #faf3e4;
+  --bookend-flag-border: rgba(58, 52, 42, 0.18);
+  --bookend-flag-shadow: 0 3px 10px rgba(58, 52, 42, 0.12), 0 1px 2px rgba(58, 52, 42, 0.06);
+  --bookend-accent: #8c5a2b;
+  --bookend-foot: #bea886;
+}
+
+.theme-ink {
+  --shelf-ledge-top: #263135;
+  --shelf-ledge-front-a: #1f282b;
+  --shelf-ledge-front-b: #141a1c;
+  --shelf-ledge-border: rgba(255, 255, 255, 0.08);
+  --shelf-ledge-highlight: rgba(255, 255, 255, 0.09);
+  --shelf-ledge-shadow: 0 16px 28px -8px rgba(0, 0, 0, 0.52), 0 4px 8px rgba(0, 0, 0, 0.34);
+  --shelf-pages-bg: linear-gradient(90deg, #98a09d 0%, #d5d8d5 34%, #a6aeab 68%, #cfd3d0 100%);
+  --shelf-pages-line: rgba(0, 0, 0, 0.18);
+  --bookend-stem-a: #46575d;
+  --bookend-stem-b: #2c383c;
+  --bookend-flag-bg: #222c30;
+  --bookend-flag-border: rgba(255, 255, 255, 0.12);
+  --bookend-flag-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  --bookend-accent: #6ba3a8;
+  --bookend-foot: #334045;
+}
+
+.theme-dark {
+  --shelf-ledge-top: #26262b;
+  --shelf-ledge-front-a: #1d1d21;
+  --shelf-ledge-front-b: #131316;
+  --shelf-ledge-border: rgba(255, 255, 255, 0.08);
+  --shelf-ledge-highlight: rgba(255, 255, 255, 0.08);
+  --shelf-ledge-shadow: 0 16px 28px -8px rgba(0, 0, 0, 0.56), 0 4px 8px rgba(0, 0, 0, 0.36);
+  --shelf-pages-bg: linear-gradient(90deg, #9e9ea6 0%, #dcdce0 34%, #acacb4 68%, #d4d4d8 100%);
+  --shelf-pages-line: rgba(0, 0, 0, 0.2);
+  --bookend-stem-a: #45454d;
+  --bookend-stem-b: #2b2b31;
+  --bookend-flag-bg: #232329;
+  --bookend-flag-border: rgba(255, 255, 255, 0.12);
+  --bookend-flag-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --bookend-accent: #71717a;
+  --bookend-foot: #34343c;
+}
+
+.shelf25d {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  padding-top: 22px;
+}
+
+.shelf25d__tier {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.shelf25d__spines {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px 26px 0;
+  position: relative;
+  z-index: 2;
+}
+
+.shelf25d__plank {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: 3px 3px 6px 6px;
+  overflow: visible;
+  z-index: 1;
+}
+
+.shelf25d__plank-top {
+  display: block;
+  height: 12px;
+  margin: 0 4px;
+  background: var(--shelf-ledge-top);
+  border-top: 1px solid var(--shelf-ledge-border);
+  border-radius: 3px 3px 0 0;
+  transform: perspective(640px) rotateX(30deg);
+  transform-origin: bottom center;
+  box-shadow: inset 0 1px 0 var(--shelf-ledge-highlight);
+}
+
+.shelf25d__plank-front {
+  display: block;
+  height: 13px;
+  background: linear-gradient(180deg, var(--shelf-ledge-front-a) 0%, var(--shelf-ledge-front-b) 100%);
+  border: 1px solid var(--shelf-ledge-border);
+  border-top-color: var(--shelf-ledge-highlight);
+  border-radius: 2px 2px 6px 6px;
+  box-shadow: var(--shelf-ledge-shadow);
+}
+
+/* Individual Book Spine */
+.shelf25d-spine {
+  position: relative;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.shelf25d-spine:hover,
+.shelf25d-spine:focus-visible {
+  z-index: 24;
+}
+
+.shelf25d-spine.is-menu-open {
+  z-index: 30;
+}
+
+.shelf25d-spine__body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 220ms var(--ease-out);
+  transform-origin: bottom center;
+}
+
+.shelf25d-spine:hover .shelf25d-spine__body,
+.shelf25d-spine:focus-visible .shelf25d-spine__body,
+.shelf25d-spine.is-menu-open .shelf25d-spine__body {
+  transform: translateY(-14px) scale(1.015);
+}
+
+.shelf25d-spine:active .shelf25d-spine__body {
+  transform: translateY(-9px) scale(0.99);
+}
+
+/* Subtle 2.5D top paper-block edge peeking above the spine */
+.shelf25d-spine__top-edge {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: -6px;
+  height: 7px;
+  border-radius: 2px 2px 0 0;
+  background: var(--shelf-pages-bg);
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 1.5px,
+      var(--shelf-pages-line) 1.5px,
+      var(--shelf-pages-line) 2.2px
+    ),
+    var(--shelf-pages-bg);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-bottom: none;
+  transform: perspective(140px) rotateX(42deg);
+  transform-origin: bottom center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Main Cloth / Paper Spine Face */
+.shelf25d-spine__face {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px 3px 1.5px 1.5px;
+  background: var(--spine-bg);
+  color: var(--spine-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 4px 24px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 3px 8px rgba(0, 0, 0, 0.18),
+    1px 0 2px rgba(0, 0, 0, 0.14);
+  z-index: 1;
+}
+
+/* Cylindrical spine lighting: soft highlight on left, seam shadow on right */
+.shelf25d-spine__face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.24) 0%,
+    rgba(255, 255, 255, 0.15) 18%,
+    rgba(255, 255, 255, 0.04) 44%,
+    rgba(0, 0, 0, 0.05) 74%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.shelf25d-spine.is-light-spine .shelf25d-spine__face::before {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.14) 0%,
+    rgba(255, 255, 255, 0.42) 20%,
+    rgba(255, 255, 255, 0.08) 48%,
+    rgba(0, 0, 0, 0.05) 78%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+}
+
+.shelf25d-spine:hover .shelf25d-spine__face,
+.shelf25d-spine:focus-visible .shelf25d-spine__face {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 14px 24px -6px rgba(0, 0, 0, 0.32),
+    0 4px 10px rgba(0, 0, 0, 0.18);
+}
+
+/* Restrained Top & Bottom Foil Hairline Bands */
+.shelf25d-spine__band {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  height: 1px;
+  background: var(--spine-band);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.shelf25d-spine__band--top {
+  top: 13px;
+}
+
+.shelf25d-spine__band--bottom {
+  bottom: 14px;
+}
+
+/* Vertical Book Title */
+.shelf25d-spine__title {
+  position: relative;
+  z-index: 2;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--spine-fg);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+}
+
+.shelf25d-spine.is-light-spine .shelf25d-spine__title {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Bottom Reading Progress Bar on Spine */
+.shelf25d-spine__progress {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.shelf25d-spine.is-light-spine .shelf25d-spine__progress {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.shelf25d-spine__progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.shelf25d-spine.is-light-spine .shelf25d-spine__progress i {
+  background: var(--accent);
+}
+
+/* Contact Shadow on Shelf Plank */
+.shelf25d-spine__shadow {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: -3px;
+  height: 6px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0) 74%);
+  pointer-events: none;
+  transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out);
+  z-index: 0;
+}
+
+.shelf25d-spine:hover .shelf25d-spine__shadow,
+.shelf25d-spine:focus-visible .shelf25d-spine__shadow {
+  transform: scaleX(0.92) translateY(2px);
+  opacity: 0.45;
+}
+
+/* Spine Context Menu Trigger */
+.shelf25d-spine__menu-wrap {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+}
+
+.shelf25d-spine__more {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.42);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out), background 150ms var(--ease-out);
+}
+
+.shelf25d-spine:hover .shelf25d-spine__more,
+.shelf25d-spine__menu-wrap.is-open .shelf25d-spine__more {
+  opacity: 1;
+}
+
+.shelf25d-spine__more:hover {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.shelf25d-spine.is-align-left .shelf25d-spine__menu-wrap .book-card__menu {
+  left: 0;
+  right: auto;
+}
+
+/* Floating Cover Preview Card on Hover (Desktop) */
+.shelf25d-spine__popover {
+  position: absolute;
+  bottom: calc(100% + 22px);
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  width: 248px;
+  padding: 10px;
+  border-radius: 11px;
+  background: var(--popover-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
+  display: flex;
+  align-items: stretch;
+  gap: 11px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+  z-index: 35;
+}
+
+.shelf25d-spine.is-align-left .shelf25d-spine__popover {
+  left: 0;
+  transform: translateY(6px);
+}
+
+.shelf25d-spine.is-align-right .shelf25d-spine__popover {
+  left: auto;
+  right: 0;
+  transform: translateY(6px);
+}
+
+.shelf25d-spine:hover .shelf25d-spine__popover,
+.shelf25d-spine:focus-visible .shelf25d-spine__popover {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.shelf25d-spine.is-align-left:hover .shelf25d-spine__popover,
+.shelf25d-spine.is-align-left:focus-visible .shelf25d-spine__popover,
+.shelf25d-spine.is-align-right:hover .shelf25d-spine__popover,
+.shelf25d-spine.is-align-right:focus-visible .shelf25d-spine__popover {
+  transform: translateY(0);
+}
+
+.shelf25d-spine__popover-cover {
+  position: relative;
+  width: 48px;
+  aspect-ratio: 2 / 3;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+}
+
+.shelf25d-spine__popover-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.shelf25d-spine__popover-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.shelf25d-spine__popover-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--popover-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.shelf25d-spine__popover-author {
+  font-size: 11px;
+  color: var(--popover-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf25d-spine__popover-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--popover-sep);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.shelf25d-spine__popover-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.shelf25d-spine__popover-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--popover-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shelf25d-spine__popover-fmt {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--popover-group-bg);
+  color: var(--popover-muted);
+}
+
+/* Vertical Ghost Spine for Importing Books */
+.shelf25d__add-spine {
+  flex-shrink: 0;
+  border-radius: 3px 3px 1.5px 1.5px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 4px;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    background 160ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.shelf25d__add-spine span {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.shelf25d__add-spine:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  transform: translateY(-8px);
+}
+
+.shelf25d__add-spine:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Mobile Spine Bookshelf Density */
+.shelf25d.is-mobile {
+  gap: 24px;
+  padding-top: 10px;
+}
+
+.shelf25d.is-mobile .shelf25d__spines {
+  gap: 4px;
+  padding: 4px 12px 0;
+}
+
+.shelf25d.is-mobile .shelf25d-spine__title {
+  font-size: 11.5px;
+}
+
+.shelf25d.is-mobile .shelf25d-spine:hover .shelf25d-spine__body {
+  transform: none;
+}
+
+/* ---------- Bookshelf Groups (All Views) & Long-Press Spine Dragging ---------- */
+.shelf__group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.shelf__group-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+.shelf-grouped-views {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.shelf-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shelf-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+  min-height: 26px;
+}
+
+.shelf-group-head__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shelf-group-head__title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf-group-head__input {
+  height: 24px;
+  width: 180px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--bg-surface);
+  color: var(--text-strong);
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.shelf-group-head__count {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.shelf-group-head__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.45;
+  transition: opacity 150ms var(--ease-out);
+}
+
+.shelf-group-head:hover .shelf-group-head__actions,
+.shelf-group-head:focus-within .shelf-group-head__actions {
+  opacity: 1;
+}
+
+.shelf-group-head__btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.shelf-group-head__btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-strong);
+}
+
+.shelf-group-head__btn.is-danger:hover {
+  background: var(--popover-danger-hover-bg);
+  color: var(--popover-danger);
+}
+
+.shelf-group-empty {
+  padding: 18px 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Shared Context Menu Group Section */
+.book-card__menu-sep {
+  height: 1px;
+  background: var(--popover-sep);
+  margin: 4px 2px;
+}
+
+.book-card__menu-label {
+  padding: 2px 9px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--popover-muted);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.book-card__menu-check {
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.book-card__menu-truncate {
+  max-width: 124px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-card__menu-item.is-checked {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+/* Long-Press Dragging Physics & Insertion Indicator */
+.shelf25d.is-dragging {
+  cursor: grabbing;
+  touch-action: none;
+}
+
+.shelf25d.is-dragging .shelf25d-spine:hover .shelf25d-spine__body {
+  transform: none;
+}
+
+.shelf25d-spine.is-dragging-source {
+  opacity: 0.22;
+}
+
+.shelf25d-spine.is-drop-before::after,
+.shelf25d-spine.is-drop-after::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: 0;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  pointer-events: none;
+  z-index: 40;
+}
+
+.shelf25d-spine.is-drop-before::after {
+  left: -5px;
+}
+
+.shelf25d-spine.is-drop-after::after {
+  right: -5px;
+}
+
+.shelf25d-drag-ghost {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  transform: rotate(-2.5deg) scale(1.04);
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.32));
+  opacity: 0.96;
+}
+
+/* ---------- Bookstore Index Divider (Tall Fin + Horizontal Nameplate) ---------- */
+
+.shelf25d-bookend {
+  position: relative;
+  flex-shrink: 0;
+  user-select: none;
+  outline: none;
+  z-index: 3;
+}
+
+.shelf25d-bookend.is-custom {
+  cursor: pointer;
+}
+
+.shelf25d-bookend.is-menu-open {
+  z-index: 36;
+}
+
+/* Slim upright metal/acrylic divider fin standing on the plank */
+.shelf25d-bookend__stem {
+  position: absolute;
+  left: 4px;
+  top: 2px;
+  bottom: 0;
+  width: 3.5px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, var(--bookend-stem-a) 0%, var(--bookend-stem-b) 100%);
+  box-shadow: 1px 0 3px rgba(0, 0, 0, 0.14);
+  z-index: 2;
+  transition: background 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.shelf25d-bookend.is-ungrouped .shelf25d-bookend__stem {
+  opacity: 0.55;
+}
+
+.shelf25d-bookend.is-custom:hover .shelf25d-bookend__stem,
+.shelf25d-bookend.is-menu-open .shelf25d-bookend__stem,
+.shelf25d-bookend.is-drop-target .shelf25d-bookend__stem {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Horizontal top index flag extending cleanly to the right above the books */
+.shelf25d-bookend__flag {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  height: 28px;
+  max-width: 168px;
+  padding: 0 10px 0 9px;
+  border-radius: 3px 7px 7px 3px;
+  background: var(--bookend-flag-bg);
+  border: 1px solid var(--bookend-flag-border);
+  border-left: 3.5px solid var(--bookend-accent);
+  box-shadow: var(--bookend-flag-shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  z-index: 3;
+  transition:
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background 160ms var(--ease-out);
+}
+
+.shelf25d-bookend.is-ungrouped .shelf25d-bookend__flag {
+  background: var(--bg-subtle);
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: var(--text-muted);
+  box-shadow: none;
+  opacity: 0.85;
+}
+
+.shelf25d-bookend.is-custom:hover .shelf25d-bookend__flag,
+.shelf25d-bookend.is-custom:focus-visible .shelf25d-bookend__flag,
+.shelf25d-bookend.is-menu-open .shelf25d-bookend__flag {
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--accent-soft);
+}
+
+.shelf25d-bookend.is-drop-target .shelf25d-bookend__flag {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.shelf25d-bookend__label {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf25d-bookend.is-ungrouped .shelf25d-bookend__label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.shelf25d-bookend__count {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.shelf25d-bookend.is-drop-target .shelf25d-bookend__count {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Subtle empty-group drop bay beneath the flag when a group has 0 books */
+.shelf25d-bookend__empty-zone {
+  position: absolute;
+  left: 14px;
+  right: 4px;
+  bottom: 0;
+  height: 176px;
+  border-radius: 5px 5px 2px 2px;
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: border-color 160ms var(--ease-out), background 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+
+.shelf25d-bookend.is-drop-target .shelf25d-bookend__empty-zone {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  opacity: 1;
+}
+
+/* Grounded architectural metal foot anchored flush on the wooden plank */
+.shelf25d-bookend__foot {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 15px;
+  height: 5px;
+  border-radius: 2px 2px 1px 1px;
+  background: var(--bookend-foot);
+  border: 1px solid var(--bookend-flag-border);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.shelf25d-bookend.is-drop-target .shelf25d-bookend__foot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.shelf25d-bookend__shadow {
+  position: absolute;
+  left: -3px;
+  width: 22px;
+  bottom: -3px;
+  height: 6px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0) 74%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Compact Bookend Management Popover */
+.shelf25d-bookend__popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 4px;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--popover-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 42;
+  animation: popover-in 140ms var(--ease-out);
+}
+
+.shelf25d-bookend.is-align-right .shelf25d-bookend__popover {
+  left: auto;
+  right: 0;
+}
+
+.shelf25d-bookend__rename-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+}
+
+.shelf25d-bookend__rename-form .shelf-group-head__input {
+  width: 132px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.shelf25d-bookend__rename-ok {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.shelf25d-bookend__rename-ok:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.shelf25d.is-mobile .shelf25d-bookend__flag {
+  height: 24px;
+  max-width: 132px;
+  padding: 0 8px 0 7px;
+  gap: 5px;
+}
+
+.shelf25d.is-mobile .shelf25d-bookend__label {
+  font-size: 11.5px;
+}
+
+.shelf25d.is-mobile .shelf25d-bookend__count {
+  font-size: 9.5px;
+  padding: 1.5px 4px;
+}
+
+.shelf25d.is-mobile .shelf25d-bookend__empty-zone {
+  height: 152px;
+}
 

@@ -454,6 +454,19 @@ export async function updateBookMeta(
   emitLocalDataChange('content', id);
 }
 
+export async function updateBookTotalParagraphs(
+  id: string,
+  totalParagraphs: number
+): Promise<void> {
+  if (!Number.isFinite(totalParagraphs) || totalParagraphs <= 0) return;
+  const db = await getDb();
+  const now = Date.now();
+  await db.execute(
+    'UPDATE books SET total_paragraphs = $1, updated_at = $2 WHERE id = $3',
+    [Math.round(totalParagraphs), now, id]
+  );
+}
+
 export async function loadAnnotations(bookId: string): Promise<BookAnnotations | null> {
   const db = await getDb();
   const [anchorRows, cardRows, edgeRows] = await Promise.all([
