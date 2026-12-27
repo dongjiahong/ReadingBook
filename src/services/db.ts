@@ -55,6 +55,17 @@ function getDb(): Promise<Database> {
         } catch {
           // 某些平台不支持特定 PRAGMA 时静默忽略，不影响正常读写
         }
+        // 幂等补齐重读遍数与好书加星字段，兼容旧版数据库
+        try {
+          await db.execute('ALTER TABLE books ADD COLUMN read_count INTEGER NOT NULL DEFAULT 0');
+        } catch {
+          // 列已存在时静默忽略
+        }
+        try {
+          await db.execute('ALTER TABLE books ADD COLUMN starred INTEGER NOT NULL DEFAULT 0');
+        } catch {
+          // 列已存在时静默忽略
+        }
         return db;
       })
       .catch((err) => {
@@ -81,6 +92,8 @@ interface BookRow {
   progress_locator: string | null;
   progress_updated_at: number | null;
   tts_locator: string | null;
+  read_count?: number | null;
+  starred?: number | null;
   updated_at: number;
   deleted_at: number | null;
 }
@@ -185,6 +198,8 @@ function toBookRecord(row: BookRow): BookRecord {
     locator: row.progress_locator,
     progressUpdatedAt: row.progress_updated_at,
     ttsLocator: row.tts_locator,
+    readCount: Math.max(0, Number(row.read_count ?? 0) || 0),
+    starred: Boolean(row.starred),
     updatedAt: row.updated_at,
   };
 }
@@ -356,8 +371,8 @@ export async function insertBook(book: BookRecord): Promise<void> {
     `INSERT INTO books
        (id, title, author, format, file_path, file_sha256, cover_path, cover_sha256,
         total_paragraphs, added_at, last_opened_at, progress, progress_locator,
-        progress_updated_at, tts_locator, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NULL)`,
+        progress_updated_at, tts_locator, read_count, starred, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULL)`,
     [
       book.id,
       book.title,
@@ -374,6 +389,8 @@ export async function insertBook(book: BookRecord): Promise<void> {
       book.locator,
       book.progressUpdatedAt ?? null,
       book.ttsLocator ?? null,
+      Math.max(0, Math.round(book.readCount ?? 0)),
+      book.starred ? 1 : 0,
       now,
     ]
   );
@@ -421,11 +438,58 @@ export async function updateBookProgress(
 ): Promise<void> {
   const db = await getDb();
   const now = Date.now();
-  await db.execute(
-    'UPDATE books SET progress = $1, progress_locator = $2, progress_updated_at = $3, updated_at = $3 WHERE id = $4',
-    [progress, locator, now, id]
-  );
+  // 若上次已接近读完（>= 92%）而本次回到开头附近（<= 15%），自动记为开启新一遍重读
+  let nextReadCount: number | null = null;
+  try {
+    const rows = await db.select<Array<{ progress: number; read_count: number | null }>>(
+      'SELECT progress, read_count FROM books WHERE id = $1',
+      [id]
+    );
+    const prev = rows[0];
+    if (prev && prev.progress >= 0.92 && progress <= 0.15) {
+      nextReadCount = Math.max(0, Number(prev.read_count ?? 0) || 0) + 1;
+    }
+  } catch {
+    // ignore lookup failure
+  }
+  if (nextReadCount !== null) {
+    await db.execute(
+      'UPDATE books SET progress = $1, progress_locator = $2, progress_updated_at = $3, read_count = $4, updated_at = $3 WHERE id = $5',
+      [progress, locator, now, nextReadCount, id]
+    );
+  } else {
+    await db.execute(
+      'UPDATE books SET progress = $1, progress_locator = $2, progress_updated_at = $3, updated_at = $3 WHERE id = $4',
+      [progress, locator, now, id]
+    );
+  }
   emitLocalDataChange('progress', id);
+}
+
+export async function startBookReread(id: string): Promise<number> {
+  const db = await getDb();
+  const now = Date.now();
+  const rows = await db.select<Array<{ read_count: number | null }>>(
+    'SELECT read_count FROM books WHERE id = $1',
+    [id]
+  );
+  const nextReadCount = Math.max(0, Number(rows[0]?.read_count ?? 0) || 0) + 1;
+  await db.execute(
+    'UPDATE books SET read_count = $1, progress = 0, progress_locator = NULL, progress_updated_at = $2, updated_at = $2 WHERE id = $3',
+    [nextReadCount, now, id]
+  );
+  emitLocalDataChange('content', id);
+  return nextReadCount;
+}
+
+export async function toggleBookStarred(id: string, starred: boolean): Promise<void> {
+  const db = await getDb();
+  const now = Date.now();
+  await db.execute(
+    'UPDATE books SET starred = $1, updated_at = $2 WHERE id = $3',
+    [starred ? 1 : 0, now, id]
+  );
+  emitLocalDataChange('content', id);
 }
 
 export async function updateBookTtsLocator(
@@ -443,14 +507,21 @@ export async function updateBookTtsLocator(
 
 export async function updateBookMeta(
   id: string,
-  patch: { title: string; author: string }
+  patch: { title: string; author: string; readCount?: number }
 ): Promise<void> {
   const db = await getDb();
   const now = Date.now();
-  await db.execute(
-    'UPDATE books SET title = $1, author = $2, updated_at = $3 WHERE id = $4',
-    [patch.title.trim(), patch.author.trim(), now, id]
-  );
+  if (typeof patch.readCount === 'number' && Number.isFinite(patch.readCount)) {
+    await db.execute(
+      'UPDATE books SET title = $1, author = $2, read_count = $3, updated_at = $4 WHERE id = $5',
+      [patch.title.trim(), patch.author.trim(), Math.max(0, Math.round(patch.readCount)), now, id]
+    );
+  } else {
+    await db.execute(
+      'UPDATE books SET title = $1, author = $2, updated_at = $3 WHERE id = $4',
+      [patch.title.trim(), patch.author.trim(), now, id]
+    );
+  }
   emitLocalDataChange('content', id);
 }
 

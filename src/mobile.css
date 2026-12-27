@@ -599,7 +599,8 @@
     gap: 16px 12px;
   }
 
-  .shelf__group-btn {
+  .shelf__group-btn,
+  .shelf__star-filter {
     height: 30px;
     padding: 0 10px;
   }
@@ -619,6 +620,11 @@
     width: 24px;
     height: 24px;
     background: rgba(15, 23, 42, 0.52);
+  }
+
+  .book-card__star-pip {
+    width: 24px;
+    height: 24px;
   }
 
   .shelf25d-spine__more {

@@ -127,6 +127,10 @@ export interface BookRecord {
   progressUpdatedAt?: number | null;
   /** JSON string with TTS playback position (paragraphId + sentenceIndex). */
   ttsLocator?: string | null;
+  /** Number of completed reading passes (0 = first read, 1 = finished once / on 2nd pass, etc.). */
+  readCount?: number;
+  /** Whether the user starred/favorited this book on the shelf. */
+  starred?: boolean;
   updatedAt?: number;
 }
 

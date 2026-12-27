@@ -8,6 +8,8 @@ import {
   loadAnnotations,
   loadSettings,
   saveSettings,
+  startBookReread,
+  toggleBookStarred,
   updateBookMeta,
   updateBookProgress,
 } from './services/db';
@@ -280,10 +282,29 @@ export default function App() {
   }, [desktop, importing, refreshBooks, showShelfToast]);
 
   const handleUpdateBookMeta = useCallback(
-    async (bookId: string, patch: { title: string; author: string }) => {
+    async (bookId: string, patch: { title: string; author: string; readCount?: number }) => {
       await updateBookMeta(bookId, patch);
       await refreshBooks();
       showShelfToast('已更新书籍信息');
+    },
+    [refreshBooks, showShelfToast]
+  );
+
+  const handleToggleStarBook = useCallback(
+    async (book: BookRecord) => {
+      const nextStarred = !book.starred;
+      await toggleBookStarred(book.id, nextStarred);
+      await refreshBooks();
+      showShelfToast(nextStarred ? `已标为好书《${book.title}》` : `已取消好书标记`);
+    },
+    [refreshBooks, showShelfToast]
+  );
+
+  const handleStartReread = useCallback(
+    async (book: BookRecord) => {
+      const nextReadCount = await startBookReread(book.id);
+      await refreshBooks();
+      showShelfToast(`已开启《${book.title}》第 ${nextReadCount + 1} 遍阅读`, book);
     },
     [refreshBooks, showShelfToast]
   );
@@ -447,6 +468,8 @@ export default function App() {
           onOpen={handleOpenBook}
           onDelete={handleDeleteBook}
           onUpdateBookMeta={handleUpdateBookMeta}
+          onToggleStar={handleToggleStarBook}
+          onStartReread={handleStartReread}
           onRevealInFolder={
             desktop && !isMobileUserAgent() ? handleRevealBookInFolder : undefined
           }

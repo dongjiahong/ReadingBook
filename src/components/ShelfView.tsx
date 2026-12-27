@@ -14,8 +14,10 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Settings,
+  Star,
   Trash2,
   Upload,
   X,
@@ -52,6 +54,19 @@ function loadShelfViewMode(): ShelfViewMode {
     // ignore storage errors
   }
   return 'shelf';
+}
+
+function formatReadProgress(book: BookRecord, compact = false): string {
+  const reads = Math.max(0, book.readCount ?? 0);
+  const percent = Math.round((book.progress ?? 0) * 100);
+  if (reads === 0) {
+    if (percent >= 98) return '已读完';
+    if (percent > 0) return compact ? `${percent}%` : `已读 ${percent}%`;
+    return compact ? '未开始' : '尚未开始';
+  }
+  if (percent >= 98) return `已读 ${reads + 1} 遍`;
+  if (percent > 0) return `第 ${reads + 1} 遍 · ${percent}%`;
+  return compact ? `第 ${reads + 1} 遍` : `已读 ${reads} 遍 · 重读中`;
 }
 
 function formatLastOpened(ts: number | null): string {
@@ -100,7 +115,12 @@ interface ShelfViewProps {
   onImport: () => void;
   onOpen: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
-  onUpdateBookMeta?: (bookId: string, patch: { title: string; author: string }) => Promise<void>;
+  onUpdateBookMeta?: (
+    bookId: string,
+    patch: { title: string; author: string; readCount?: number }
+  ) => Promise<void>;
+  onToggleStar?: (book: BookRecord) => void;
+  onStartReread?: (book: BookRecord) => void;
   onRevealInFolder?: (book: BookRecord) => void;
   onOpenSettings: () => void;
   onOpenSync: () => void;
@@ -124,12 +144,15 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   onOpen,
   onDelete,
   onUpdateBookMeta,
+  onToggleStar,
+  onStartReread,
   onRevealInFolder,
   onOpenSettings,
   onOpenSync,
 }) => {
   const [statsByBook, setStatsByBook] = useState<Record<string, BookStats>>({});
   const [searchQuery, setSearchQuery] = useState('');
+  const [starredOnly, setStarredOnly] = useState(false);
   const [shelfLayout, setShelfLayout] = useState<ShelfLayout>(loadShelfLayout);
   const [viewMode, setViewMode] = useState<ShelfViewMode>(loadShelfViewMode);
   const [sortBy, setSortBy] = useState<ShelfSortKey>(() =>
@@ -157,6 +180,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   };
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
+  const [editReadCount, setEditReadCount] = useState('0');
   const [savingMeta, setSavingMeta] = useState(false);
 
   useEffect(() => {
@@ -186,10 +210,12 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   }, [desktop, books]);
 
   const recentBook = books.find((b) => b.lastOpenedAt !== null) ?? books[0] ?? null;
+  const starredCount = useMemo(() => books.filter((b) => b.starred).length, [books]);
+  const isFiltering = Boolean(searchQuery.trim()) || starredOnly;
 
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = q
+    let list = q
       ? books.filter(
           (b) =>
             b.title.toLowerCase().includes(q) ||
@@ -197,8 +223,15 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
         )
       : [...books];
 
+    if (starredOnly) {
+      list = list.filter((b) => b.starred);
+    }
+
     if (sortBy === 'progress') {
-      list.sort((a, b) => (b.progress ?? 0) - (a.progress ?? 0));
+      list.sort(
+        (a, b) =>
+          (b.readCount ?? 0) + (b.progress ?? 0) - ((a.readCount ?? 0) + (a.progress ?? 0))
+      );
     } else if (sortBy === 'notes') {
       list.sort(
         (a, b) =>
@@ -207,7 +240,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
       );
     }
     return list;
-  }, [books, searchQuery, sortBy, statsByBook]);
+  }, [books, searchQuery, starredOnly, sortBy, statsByBook]);
 
   const shelfSections = useMemo(
     () => resolveShelfSections(filteredBooks, shelfLayout, sortBy === 'custom'),
@@ -219,6 +252,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
     setEditingBook(book);
     setEditTitle(book.title);
     setEditAuthor(book.author || '');
+    setEditReadCount(String(Math.max(0, book.readCount ?? 0)));
   };
 
   const handleSaveMeta = async (e: React.FormEvent) => {
@@ -226,9 +260,11 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
     if (!editingBook || !onUpdateBookMeta || !editTitle.trim()) return;
     setSavingMeta(true);
     try {
+      const parsedReads = Number.parseInt(editReadCount, 10);
       await onUpdateBookMeta(editingBook.id, {
         title: editTitle.trim(),
         author: editAuthor.trim(),
+        readCount: Number.isFinite(parsedReads) ? Math.max(0, parsedReads) : 0,
       });
       setEditingBook(null);
     } finally {
@@ -406,6 +442,22 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                   </button>
                 ))}
               </div>
+              {(starredCount > 0 || starredOnly) && (
+                <button
+                  type="button"
+                  className={`shelf__star-filter ${starredOnly ? 'is-active' : ''}`}
+                  title={starredOnly ? '显示全部书籍' : '只看标星好书'}
+                  aria-pressed={starredOnly}
+                  onClick={() => setStarredOnly((v) => !v)}
+                >
+                  <Star
+                    size={12}
+                    strokeWidth={1.8}
+                    fill={starredOnly ? 'currentColor' : 'none'}
+                  />
+                  <span>好书{starredCount > 0 ? ` ${starredCount}` : ''}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="shelf__group-btn"
@@ -458,13 +510,15 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
             statsByBook={statsByBook}
             layout={shelfLayout}
             useCustomOrder={sortBy === 'custom'}
-            isFiltering={Boolean(searchQuery.trim())}
+            isFiltering={isFiltering}
             isMobile={isMobile}
-            showAddSlot={desktop && !searchQuery.trim()}
+            showAddSlot={desktop && !isFiltering}
             importing={importing}
             onImport={onImport}
             onOpen={onOpen}
             onEditMeta={onUpdateBookMeta ? openEditModal : undefined}
+            onToggleStar={onToggleStar}
+            onStartReread={onStartReread}
             onRevealInFolder={onRevealInFolder}
             onDelete={onDelete}
             onMoveBook={handleMoveBook}
@@ -477,7 +531,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
           hasCustomGroups ? (
             <div className="shelf-grouped-views">
               {shelfSections.groups
-                .filter((g) => !searchQuery.trim() || g.books.length > 0)
+                .filter((g) => !isFiltering || g.books.length > 0)
                 .map((group, idx, arr) => (
                   <section key={group.id} className="shelf-group-section">
                     <ShelfGroupHeader
@@ -502,6 +556,8 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                             onCreateGroupForBook={() => openNewGroupModal(book.id)}
                             onOpen={() => onOpen(book)}
                             onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                            onToggleStar={onToggleStar}
+                            onStartReread={onStartReread}
                             onRevealInFolder={onRevealInFolder}
                             onDelete={onDelete}
                           />
@@ -512,7 +568,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                     )}
                   </section>
                 ))}
-              {(shelfSections.ungrouped.length > 0 || (desktop && !searchQuery.trim())) && (
+              {(shelfSections.ungrouped.length > 0 || (desktop && !isFiltering)) && (
                 <section className="shelf-group-section">
                   <ShelfGroupHeader
                     groupId={UNGROUPED_ID}
@@ -530,11 +586,13 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                         onCreateGroupForBook={() => openNewGroupModal(book.id)}
                         onOpen={() => onOpen(book)}
                         onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                        onToggleStar={onToggleStar}
+                        onStartReread={onStartReread}
                         onRevealInFolder={onRevealInFolder}
                         onDelete={onDelete}
                       />
                     ))}
-                    {desktop && !searchQuery.trim() && (
+                    {desktop && !isFiltering && (
                       <button
                         type="button"
                         className="shelf__add-tile"
@@ -561,6 +619,8 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                   onCreateGroupForBook={() => openNewGroupModal(book.id)}
                   onOpen={() => onOpen(book)}
                   onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                  onToggleStar={onToggleStar}
+                  onStartReread={onStartReread}
                   onRevealInFolder={onRevealInFolder}
                   onDelete={onDelete}
                 />
@@ -581,7 +641,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
         ) : hasCustomGroups ? (
           <div className="shelf-grouped-views">
             {shelfSections.groups
-              .filter((g) => !searchQuery.trim() || g.books.length > 0)
+              .filter((g) => !isFiltering || g.books.length > 0)
               .map((group, idx, arr) => (
                 <section key={group.id} className="shelf-group-section">
                   <ShelfGroupHeader
@@ -616,6 +676,8 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                             onCreateGroupForBook={() => openNewGroupModal(book.id)}
                             onOpen={() => onOpen(book)}
                             onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                            onToggleStar={onToggleStar}
+                            onStartReread={onStartReread}
                             onRevealInFolder={onRevealInFolder}
                             onDelete={onDelete}
                           />
@@ -627,7 +689,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                   )}
                 </section>
               ))}
-            {(shelfSections.ungrouped.length > 0 || (desktop && !searchQuery.trim())) && (
+            {(shelfSections.ungrouped.length > 0 || (desktop && !isFiltering)) && (
               <section className="shelf-group-section">
                 <ShelfGroupHeader
                   groupId={UNGROUPED_ID}
@@ -655,11 +717,13 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                         onCreateGroupForBook={() => openNewGroupModal(book.id)}
                         onOpen={() => onOpen(book)}
                         onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                        onToggleStar={onToggleStar}
+                        onStartReread={onStartReread}
                         onRevealInFolder={onRevealInFolder}
                         onDelete={onDelete}
                       />
                     ))}
-                    {desktop && !searchQuery.trim() && (
+                    {desktop && !isFiltering && (
                       <button
                         type="button"
                         className="shelf-table__add"
@@ -676,7 +740,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
             )}
           </div>
         ) : (
-          (shelfSections.ungrouped.length > 0 || (desktop && !searchQuery.trim())) && (
+          (shelfSections.ungrouped.length > 0 || (desktop && !isFiltering)) && (
             <div className="shelf-table" role="table" aria-label="书籍列表">
               <div className="shelf-table__head" role="row">
                 <div className="shelf-table__th is-title" role="columnheader">书名</div>
@@ -698,6 +762,8 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                     onCreateGroupForBook={() => openNewGroupModal(book.id)}
                     onOpen={() => onOpen(book)}
                     onEditMeta={onUpdateBookMeta ? () => openEditModal(book) : undefined}
+                    onToggleStar={onToggleStar}
+                    onStartReread={onStartReread}
                     onRevealInFolder={onRevealInFolder}
                     onDelete={onDelete}
                   />
@@ -759,6 +825,18 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
                 value={editAuthor}
                 onChange={(e) => setEditAuthor(e.target.value)}
               />
+            </label>
+            <label className="shelf-edit-field">
+              <span>已完整读完遍数</span>
+              <input
+                type="number"
+                min={0}
+                max={99}
+                className="sync-input"
+                value={editReadCount}
+                onChange={(e) => setEditReadCount(e.target.value)}
+              />
+              <span className="shelf-edit-hint">0 表示首读，1 表示已读完 1 遍（当前为第 2 遍）</span>
             </label>
             <div className="confirm-dialog__actions">
               <button
@@ -907,6 +985,12 @@ const ContinueReadingHero: React.FC<ContinueReadingHeroProps> = ({
         <div className="shelf-hero__eyebrow-row">
           <span className="shelf-hero__eyebrow">继续阅读</span>
           <span className="shelf-hero__format-badge">{book.format.toUpperCase()}</span>
+          {book.starred && (
+            <span className="shelf-hero__star-badge" title="标星好书">
+              <Star size={11} fill="currentColor" strokeWidth={1.75} />
+              好书
+            </span>
+          )}
         </div>
         <h2 className="shelf-hero__title">{book.title}</h2>
         <div className="shelf-hero__author">{book.author || '未知作者'}</div>
@@ -916,7 +1000,7 @@ const ContinueReadingHero: React.FC<ContinueReadingHeroProps> = ({
             <span style={{ width: `${Math.min(100, percent)}%` }} />
           </div>
           <span className="shelf-hero__progress-text">
-            {percent > 0 ? `已读 ${percent}%` : '刚开读 · 0%'}
+            {formatReadProgress(book)}
           </span>
         </div>
       </div>
@@ -1146,6 +1230,8 @@ interface BookCardProps {
   onCreateGroupForBook?: () => void;
   onOpen: () => void;
   onEditMeta?: () => void;
+  onToggleStar?: (book: BookRecord) => void;
+  onStartReread?: (book: BookRecord) => void;
   onRevealInFolder?: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
 }
@@ -1158,6 +1244,8 @@ const BookCard: React.FC<BookCardProps> = ({
   onCreateGroupForBook,
   onOpen,
   onEditMeta,
+  onToggleStar,
+  onStartReread,
   onRevealInFolder,
   onDelete,
 }) => {
@@ -1205,7 +1293,7 @@ const BookCard: React.FC<BookCardProps> = ({
 
   return (
     <div
-      className="book-card"
+      className={`book-card ${book.starred ? 'is-starred' : ''}`}
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -1227,6 +1315,20 @@ const BookCard: React.FC<BookCardProps> = ({
           <ProceduralCover book={book} />
         )}
         <span className="book-card__spine" aria-hidden="true" />
+        {book.starred && (
+          <button
+            type="button"
+            className="book-card__star-pip"
+            title="已标为好书 · 点击取消"
+            aria-label="取消好书标记"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleStar?.(book);
+            }}
+          >
+            <Star size={11} fill="currentColor" strokeWidth={1.75} />
+          </button>
+        )}
         <div
           ref={menuWrapRef}
           className={`book-card__menu-wrap ${menuOpen ? 'is-open' : ''}`}
@@ -1246,6 +1348,32 @@ const BookCard: React.FC<BookCardProps> = ({
           </button>
           {menuOpen && (
             <div className="book-card__menu" role="menu">
+              {onToggleStar && (
+                <button
+                  type="button"
+                  className={`book-card__menu-item ${book.starred ? 'is-star-active' : ''}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleStar(book);
+                  }}
+                >
+                  <Star size={12} fill={book.starred ? 'currentColor' : 'none'} />
+                  <span>{book.starred ? '取消好书' : '标为好书'}</span>
+                </button>
+              )}
+              {onStartReread && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onStartReread(book);
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  <span>开始第 {(book.readCount ?? 0) + 2} 遍重读</span>
+                </button>
+              )}
               {onEditMeta && (
                 <button
                   type="button"
@@ -1305,7 +1433,7 @@ const BookCard: React.FC<BookCardProps> = ({
           <span style={{ width: `${Math.min(100, percent)}%` }} />
         </div>
         <div className="book-card__meta">
-          {percent > 0 ? `已读 ${percent}%` : '尚未开始'}
+          {formatReadProgress(book)}
           {stats && stats.cards > 0 ? ` · ${stats.cards} 笔记` : ''}
         </div>
       </div>
@@ -1321,6 +1449,8 @@ const BookTableRow: React.FC<BookCardProps> = ({
   onCreateGroupForBook,
   onOpen,
   onEditMeta,
+  onToggleStar,
+  onStartReread,
   onRevealInFolder,
   onDelete,
 }) => {
@@ -1369,7 +1499,7 @@ const BookTableRow: React.FC<BookCardProps> = ({
 
   return (
     <div
-      className="shelf-table__row"
+      className={`shelf-table__row ${book.starred ? 'is-starred' : ''}`}
       role="row"
       tabIndex={0}
       onClick={onOpen}
@@ -1394,7 +1524,16 @@ const BookTableRow: React.FC<BookCardProps> = ({
         </div>
         <div className="shelf-table__title-group">
           <span className="shelf-table__title" title={book.title}>
-            {book.title}
+            {book.starred && (
+              <Star
+                size={12}
+                className="shelf-table__star-icon"
+                fill="currentColor"
+                strokeWidth={1.75}
+                aria-label="好书"
+              />
+            )}
+            <span className="shelf-table__title-text">{book.title}</span>
           </span>
           <span className="shelf-table__mobile-sub">
             {book.author || '未知作者'} · {book.format.toUpperCase()}
@@ -1415,7 +1554,7 @@ const BookTableRow: React.FC<BookCardProps> = ({
           <span style={{ width: `${Math.min(100, percent)}%` }} />
         </div>
         <span className="shelf-table__progress-val">
-          {percent > 0 ? `${percent}%` : '未开始'}
+          {formatReadProgress(book, true)}
         </span>
       </div>
 
@@ -1447,6 +1586,32 @@ const BookTableRow: React.FC<BookCardProps> = ({
           </button>
           {menuOpen && (
             <div className="book-card__menu" role="menu">
+              {onToggleStar && (
+                <button
+                  type="button"
+                  className={`book-card__menu-item ${book.starred ? 'is-star-active' : ''}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleStar(book);
+                  }}
+                >
+                  <Star size={12} fill={book.starred ? 'currentColor' : 'none'} />
+                  <span>{book.starred ? '取消好书' : '标为好书'}</span>
+                </button>
+              )}
+              {onStartReread && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onStartReread(book);
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  <span>开始第 {(book.readCount ?? 0) + 2} 遍重读</span>
+                </button>
+              )}
               {onEditMeta && (
                 <button
                   type="button"
@@ -1522,6 +1687,8 @@ interface Bookshelf25DProps {
   ) => void;
   onCreateGroup: (bookId?: string) => void;
   onRenameGroup: (groupId: string, name: string) => void;
+  onToggleStar?: (book: BookRecord) => void;
+  onStartReread?: (book: BookRecord) => void;
   onDeleteGroup: (groupId: string) => void;
   onReorderGroup: (groupId: string, direction: 'up' | 'down') => void;
 }
@@ -1795,6 +1962,8 @@ const Bookshelf25D: React.FC<Bookshelf25DProps> = ({
   onImport,
   onOpen,
   onEditMeta,
+  onToggleStar,
+  onStartReread,
   onRevealInFolder,
   onDelete,
   onMoveBook,
@@ -2174,6 +2343,8 @@ const Bookshelf25D: React.FC<Bookshelf25DProps> = ({
                     onOpen(slot.book);
                   }}
                   onEditMeta={onEditMeta ? () => onEditMeta(slot.book) : undefined}
+                  onToggleStar={onToggleStar}
+                  onStartReread={onStartReread}
                   onRevealInFolder={onRevealInFolder}
                   onDelete={onDelete}
                   onMoveToGroup={(gid) => onMoveBook(slot.book.id, gid)}
@@ -2460,6 +2631,8 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
   onPointerDown,
   onOpen,
   onEditMeta,
+  onToggleStar,
+  onStartReread,
   onRevealInFolder,
   onDelete,
   onMoveToGroup,
@@ -2510,8 +2683,8 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
   return (
     <div
       className={`shelf25d-spine ${palette.isLight ? 'is-light-spine' : ''} ${
-        menuOpen ? 'is-menu-open' : ''
-      } ${isDraggingSelf ? 'is-dragging-source' : ''} ${
+        book.starred ? 'is-starred' : ''
+      } ${menuOpen ? 'is-menu-open' : ''} ${isDraggingSelf ? 'is-dragging-source' : ''} ${
         dropIndicator === 'before' ? 'is-drop-before' : ''
       } ${dropIndicator === 'after' ? 'is-drop-after' : ''} is-align-${edgeAlign}`}
       data-shelf-book-id={book.id}
@@ -2553,7 +2726,17 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
             <span className="book-card__spine" />
           </div>
           <div className="shelf25d-spine__popover-info">
-            <div className="shelf25d-spine__popover-title">{book.title}</div>
+            <div className="shelf25d-spine__popover-title">
+              {book.starred && (
+                <Star
+                  size={12}
+                  className="shelf25d-spine__popover-star"
+                  fill="currentColor"
+                  strokeWidth={1.75}
+                />
+              )}
+              <span>{book.title}</span>
+            </div>
             <div className="shelf25d-spine__popover-author">
               {book.author || '未知作者'}
             </div>
@@ -2561,7 +2744,7 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
               <span style={{ width: `${Math.min(100, percent)}%` }} />
             </div>
             <div className="shelf25d-spine__popover-meta">
-              <span>{percent > 0 ? `已读 ${percent}%` : '尚未开始'}</span>
+              <span>{formatReadProgress(book)}</span>
               {pageLabel && <span>· {pageLabel}</span>}
               {stats && stats.cards > 0 && <span>· {stats.cards} 笔记</span>}
               <span className="shelf25d-spine__popover-fmt">
@@ -2578,12 +2761,17 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
 
         <div className="shelf25d-spine__face">
           <span className="shelf25d-spine__band shelf25d-spine__band--top" aria-hidden="true" />
+          {book.starred && (
+            <span className="shelf25d-spine__star" aria-hidden="true">
+              <Star size={8} fill="currentColor" strokeWidth={1.6} />
+            </span>
+          )}
           <span className="shelf25d-spine__title">{book.title}</span>
           <span className="shelf25d-spine__band shelf25d-spine__band--bottom" aria-hidden="true" />
 
-          {percent > 0 && (
+          {(percent > 0 || (book.readCount ?? 0) > 0) && (
             <span className="shelf25d-spine__progress" aria-hidden="true">
-              <i style={{ width: `${Math.min(100, percent)}%` }} />
+              <i style={{ width: `${Math.min(100, percent > 0 ? percent : 100)}%` }} />
             </span>
           )}
         </div>
@@ -2607,6 +2795,32 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
           </button>
           {menuOpen && (
             <div className="book-card__menu" role="menu">
+              {onToggleStar && (
+                <button
+                  type="button"
+                  className={`book-card__menu-item ${book.starred ? 'is-star-active' : ''}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleStar(book);
+                  }}
+                >
+                  <Star size={12} fill={book.starred ? 'currentColor' : 'none'} />
+                  <span>{book.starred ? '取消好书' : '标为好书'}</span>
+                </button>
+              )}
+              {onStartReread && (
+                <button
+                  type="button"
+                  className="book-card__menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onStartReread(book);
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  <span>开始第 {(book.readCount ?? 0) + 2} 遍重读</span>
+                </button>
+              )}
               {onEditMeta && (
                 <button
                   type="button"

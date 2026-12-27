@@ -122,6 +122,8 @@ interface RawBookRow {
   progress_locator: string | null;
   progress_updated_at: number | null;
   tts_locator: string | null;
+  read_count?: number | null;
+  starred?: number | null;
   updated_at: number;
   deleted_at: number | null;
 }
@@ -397,13 +399,15 @@ export async function mergeSyncPayload(remote: SyncPayload): Promise<{
         `INSERT INTO books
            (id, title, author, format, file_path, file_sha256, cover_path, cover_sha256,
             total_paragraphs, added_at, last_opened_at, progress, progress_locator,
-            progress_updated_at, tts_locator, updated_at, deleted_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+            progress_updated_at, tts_locator, read_count, starred, updated_at, deleted_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
         [
           rb.id, rb.title, rb.author, rb.format, rb.file_path, rb.file_sha256,
           rb.cover_path, rb.cover_sha256, rb.total_paragraphs, rb.added_at,
           rb.last_opened_at, rb.progress, rb.progress_locator,
-          rb.progress_updated_at, rb.tts_locator, rb.updated_at, rb.deleted_at,
+          rb.progress_updated_at, rb.tts_locator,
+          rb.read_count ?? 0, rb.starred ?? 0,
+          rb.updated_at, rb.deleted_at,
         ]
       );
       booksMerged += 1;
@@ -417,12 +421,19 @@ export async function mergeSyncPayload(remote: SyncPayload): Promise<{
         const nextProgTs = remoteNewerProgress
           ? rb.progress_updated_at
           : lb.progress_updated_at;
+        const nextReadCount = remoteNewerMeta
+          ? (rb.read_count ?? lb.read_count ?? 0)
+          : Math.max(rb.read_count ?? 0, lb.read_count ?? 0);
+        const nextStarred = remoteNewerMeta
+          ? (rb.starred ?? lb.starred ?? 0)
+          : (lb.starred ?? 0);
         await db.execute(
           `UPDATE books SET
              title = $1, author = $2, file_sha256 = $3, cover_path = $4, cover_sha256 = $5,
              total_paragraphs = $6, last_opened_at = $7, progress = $8, progress_locator = $9,
-             progress_updated_at = $10, tts_locator = $11, updated_at = $12, deleted_at = $13
-           WHERE id = $14`,
+             progress_updated_at = $10, tts_locator = $11, read_count = $12, starred = $13,
+             updated_at = $14, deleted_at = $15
+           WHERE id = $16`,
           [
             remoteNewerMeta ? rb.title : lb.title,
             remoteNewerMeta ? rb.author : lb.author,
@@ -435,6 +446,8 @@ export async function mergeSyncPayload(remote: SyncPayload): Promise<{
             nextLocator,
             nextProgTs,
             remoteNewerMeta ? rb.tts_locator : lb.tts_locator,
+            nextReadCount,
+            nextStarred,
             Math.max(rb.updated_at, lb.updated_at),
             remoteNewerMeta ? rb.deleted_at : lb.deleted_at,
             rb.id,
