@@ -633,6 +633,26 @@
     height: 20px;
   }
 
+  .shelf25d-faceout__star {
+    width: 16px;
+    height: 16px;
+    top: 5px;
+    left: 8px;
+  }
+
+  .shelf25d-faceout__ribbon {
+    right: 9px;
+    width: 7px;
+    height: 18px;
+  }
+
+  .shelf25d__plank-plate {
+    left: 14px;
+    height: 16px;
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+
   .book-card__menu-item {
     padding: 8px 11px;
     font-size: 13px;

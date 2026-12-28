@@ -1762,10 +1762,6 @@ function getSpineMetrics(
   } else {
     thicknessNorm = 0.28 + (((hash >>> 4) % 40) / 100);
   }
-  const width = isMobile
-    ? Math.round(24 + thicknessNorm * 30)
-    : Math.round(28 + thicknessNorm * 40);
-
   // Organic height variation: PDFs slightly taller like folios/textbooks
   const heightSeed = ((hash >>> 8) % 100) / 100;
   const minH = isMobile
@@ -1774,7 +1770,16 @@ function getSpineMetrics(
   const spanH = isMobile ? 22 : 28;
   const height = Math.round(minH + heightSeed * spanH);
 
-  return { width, height, palette, pageLabel };
+  // Starred books stand face-out displaying their full cover
+  const isFaceOut = Boolean(book.starred);
+  const spineWidth = isMobile
+    ? Math.round(24 + thicknessNorm * 30)
+    : Math.round(28 + thicknessNorm * 40);
+  const width = isFaceOut
+    ? Math.min(isMobile ? 114 : 142, Math.max(isMobile ? 96 : 120, Math.round(height * 0.66)))
+    : spineWidth;
+
+  return { width, height, palette, pageLabel, isFaceOut };
 }
 
 interface ShelfCluster {
@@ -1807,12 +1812,18 @@ type ShelfSlot =
       height: number;
       palette: SpinePalette;
       pageLabel: string | null;
+      isFaceOut: boolean;
+      leanDeg?: number;
+      leanGap?: number;
+      leanTrailGap?: number;
     }
   | { kind: 'add'; width: number; height: number; leadingGap: number };
 
 interface PackedShelfRow {
   slots: ShelfSlot[];
   tailGroupId: string;
+  plateLabel?: string;
+  plateCount?: number;
 }
 
 function estimateBookendFlagWidth(name: string, count: number, isMobile: boolean): number {
@@ -1847,10 +1858,51 @@ function packContinuousShelfRows(
   let tailGroupId = UNGROUPED_ID;
   // Track horizontal nameplate right edge so adjacent dividers never collide
   let flagRightEdge = 0;
+  const groupNameById = new Map<string, string>();
+  let totalBooks = 0;
+  for (const c of clusters) {
+    groupNameById.set(c.groupId, c.name);
+    totalBooks += c.books.length;
+  }
 
   const flushRow = () => {
     if (current.length > 0) {
-      rows.push({ slots: current, tailGroupId });
+      // Give the last upright spine in an upright run a natural gentle lean when room permits
+      const leanAngle = isMobile ? 7.5 : 8.5;
+      const sinA = Math.sin((leanAngle * Math.PI) / 180);
+      for (let i = 1; i < current.length; i++) {
+        const slot = current[i];
+        const prev = current[i - 1];
+        if (slot.kind !== 'book' || slot.isFaceOut) continue;
+        if (prev.kind !== 'book' || prev.isFaceOut || prev.groupId !== slot.groupId) continue;
+        const next = current[i + 1];
+        const isEndOfRun =
+          !next ||
+          next.kind !== 'book' ||
+          next.isFaceOut ||
+          next.groupId !== slot.groupId;
+        if (!isEndOfRun) continue;
+        const extraW = Math.round(slot.height * sinA);
+        const trailW = next ? (isMobile ? 4 : 6) : 0;
+        if (used + extraW + trailW <= maxRowWidth) {
+          slot.leanDeg = -leanAngle;
+          slot.leanGap = Math.max(14, extraW - 4);
+          slot.leanTrailGap = trailW;
+          used += extraW + trailW;
+        }
+      }
+
+      let plateLabel: string | undefined;
+      let plateCount: number | undefined;
+      if (!showBookends && rows.length === 0 && totalBooks > 0) {
+        plateLabel = '藏书';
+        plateCount = totalBooks;
+      } else if (showBookends && current[0]?.kind === 'book') {
+        const gName = groupNameById.get(current[0].groupId);
+        if (gName) plateLabel = `${gName} · 续`;
+      }
+
+      rows.push({ slots: current, tailGroupId, plateLabel, plateCount });
       current = [];
       used = 0;
       flagRightEdge = 0;
@@ -2320,6 +2372,10 @@ const Bookshelf25D: React.FC<Bookshelf25DProps> = ({
                   height={slot.height}
                   palette={slot.palette}
                   pageLabel={slot.pageLabel}
+                  isFaceOut={slot.isFaceOut}
+                  leanDeg={slot.leanDeg}
+                  leanGap={slot.leanGap}
+                  leanTrailGap={slot.leanTrailGap}
                   edgeAlign={edgeAlign}
                   isMobile={isMobile}
                   isDraggingAny={dragState !== null}
@@ -2356,6 +2412,14 @@ const Bookshelf25D: React.FC<Bookshelf25DProps> = ({
           <div className="shelf25d__plank" aria-hidden="true">
             <span className="shelf25d__plank-top" />
             <span className="shelf25d__plank-front" />
+            {row.plateLabel && (
+              <span className="shelf25d__plank-plate">
+                <span>{row.plateLabel}</span>
+                {typeof row.plateCount === 'number' && (
+                  <span className="shelf25d__plank-plate-count">· {row.plateCount}</span>
+                )}
+              </span>
+            )}
           </div>
         </div>
       ))}
@@ -2606,6 +2670,10 @@ interface Shelf25DSpineProps extends BookCardProps {
   height: number;
   palette: SpinePalette;
   pageLabel: string | null;
+  isFaceOut?: boolean;
+  leanDeg?: number;
+  leanGap?: number;
+  leanTrailGap?: number;
   edgeAlign: 'left' | 'center' | 'right';
   isMobile: boolean;
   isDraggingAny: boolean;
@@ -2623,6 +2691,10 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
   height,
   palette,
   pageLabel,
+  isFaceOut = false,
+  leanDeg,
+  leanGap,
+  leanTrailGap,
   edgeAlign,
   isMobile,
   isDraggingAny,
@@ -2679,12 +2751,16 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
   }, [menuOpen]);
 
   const percent = Math.round((book.progress ?? 0) * 100);
+  const isLeaning = !isFaceOut && typeof leanDeg === 'number' && leanDeg !== 0;
+  const isReading = percent > 0 && percent < 99;
 
   return (
     <div
       className={`shelf25d-spine ${palette.isLight ? 'is-light-spine' : ''} ${
         book.starred ? 'is-starred' : ''
-      } ${menuOpen ? 'is-menu-open' : ''} ${isDraggingSelf ? 'is-dragging-source' : ''} ${
+      } ${isFaceOut ? 'is-faceout' : ''} ${isLeaning ? 'is-leaning' : ''} ${
+        menuOpen ? 'is-menu-open' : ''
+      } ${isDraggingSelf ? 'is-dragging-source' : ''} ${
         dropIndicator === 'before' ? 'is-drop-before' : ''
       } ${dropIndicator === 'after' ? 'is-drop-after' : ''} is-align-${edgeAlign}`}
       data-shelf-book-id={book.id}
@@ -2696,6 +2772,8 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
           '--spine-bg': palette.bg,
           '--spine-fg': palette.fg,
           '--spine-band': palette.band,
+          ...(isLeaning ? { '--lean-deg': `${leanDeg}deg`, marginLeft: `${leanGap ?? 20}px` } : {}),
+          ...(leanTrailGap ? { marginRight: `${leanTrailGap}px` } : {}),
         } as React.CSSProperties
       }
       role="button"
@@ -2755,26 +2833,53 @@ const Shelf25DSpine: React.FC<Shelf25DSpineProps> = ({
         </div>
       )}
 
-      {/* 2.5D Spine Body */}
+      {/* 2.5D Spine or Face-out Cover Body */}
       <div className="shelf25d-spine__body">
         <span className="shelf25d-spine__top-edge" aria-hidden="true" />
 
-        <div className="shelf25d-spine__face">
-          <span className="shelf25d-spine__band shelf25d-spine__band--top" aria-hidden="true" />
-          {book.starred && (
-            <span className="shelf25d-spine__star" aria-hidden="true">
-              <Star size={8} fill="currentColor" strokeWidth={1.6} />
-            </span>
-          )}
-          <span className="shelf25d-spine__title">{book.title}</span>
-          <span className="shelf25d-spine__band shelf25d-spine__band--bottom" aria-hidden="true" />
+        {isFaceOut ? (
+          <div className="shelf25d-faceout">
+            <div className="shelf25d-faceout__cover">
+              {coverUrl ? (
+                <img src={coverUrl} alt={book.title} loading="lazy" draggable={false} />
+              ) : (
+                <ProceduralCover book={book} />
+              )}
+              <span className="shelf25d-faceout__crease" aria-hidden="true" />
+              {isReading && (
+                <span className="shelf25d-faceout__ribbon" aria-hidden="true" />
+              )}
+              {book.starred && (
+                <span className="shelf25d-faceout__star" aria-hidden="true">
+                  <Star size={9} fill="currentColor" strokeWidth={1.75} />
+                </span>
+              )}
+              {(percent > 0 || (book.readCount ?? 0) > 0) && (
+                <span className="shelf25d-faceout__progress" aria-hidden="true">
+                  <i style={{ width: `${Math.min(100, percent > 0 ? percent : 100)}%` }} />
+                </span>
+              )}
+            </div>
+            <span className="shelf25d-faceout__pages" aria-hidden="true" />
+          </div>
+        ) : (
+          <div className="shelf25d-spine__face">
+            <span className="shelf25d-spine__band shelf25d-spine__band--top" aria-hidden="true" />
+            {book.starred && (
+              <span className="shelf25d-spine__star" aria-hidden="true">
+                <Star size={8} fill="currentColor" strokeWidth={1.6} />
+              </span>
+            )}
+            <span className="shelf25d-spine__title">{book.title}</span>
+            <span className="shelf25d-spine__band shelf25d-spine__band--bottom" aria-hidden="true" />
 
-          {(percent > 0 || (book.readCount ?? 0) > 0) && (
-            <span className="shelf25d-spine__progress" aria-hidden="true">
-              <i style={{ width: `${Math.min(100, percent > 0 ? percent : 100)}%` }} />
-            </span>
-          )}
-        </div>
+            {(percent > 0 || (book.readCount ?? 0) > 0) && (
+              <span className="shelf25d-spine__progress" aria-hidden="true">
+                <i style={{ width: `${Math.min(100, percent > 0 ? percent : 100)}%` }} />
+              </span>
+            )}
+          </div>
+        )}
 
         <div
           ref={menuWrapRef}

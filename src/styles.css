@@ -6328,11 +6328,11 @@ input:focus-visible {
   --bookend-flag-shadow: 0 3px 10px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
   --bookend-accent: #52525b;
   --bookend-foot: #c9c5bc;
-  --star-accent: #b78529;
-  --star-tint: rgba(202, 148, 42, 0.085);
-  --star-tint-strong: rgba(202, 148, 42, 0.145);
-  --star-ring: rgba(194, 140, 38, 0.42);
-  --star-glow: rgba(202, 148, 42, 0.16);
+  --star-accent: #c4881a;
+  --star-tint: rgba(208, 150, 36, 0.11);
+  --star-tint-strong: rgba(208, 150, 36, 0.19);
+  --star-ring: rgba(204, 144, 28, 0.72);
+  --star-glow: rgba(212, 154, 38, 0.30);
 }
 
 .theme-paper {
@@ -6350,11 +6350,11 @@ input:focus-visible {
   --bookend-flag-shadow: 0 3px 10px rgba(33, 45, 48, 0.09), 0 1px 2px rgba(33, 45, 48, 0.05);
   --bookend-accent: #2f5d62;
   --bookend-foot: #c4baaa;
-  --star-accent: #ad7c24;
-  --star-tint: rgba(196, 142, 40, 0.095);
-  --star-tint-strong: rgba(196, 142, 40, 0.16);
-  --star-ring: rgba(186, 134, 36, 0.46);
-  --star-glow: rgba(196, 142, 40, 0.18);
+  --star-accent: #b87e18;
+  --star-tint: rgba(200, 142, 32, 0.12);
+  --star-tint-strong: rgba(200, 142, 32, 0.20);
+  --star-ring: rgba(194, 136, 26, 0.74);
+  --star-glow: rgba(204, 146, 34, 0.32);
 }
 
 .theme-sepia {
@@ -6372,11 +6372,11 @@ input:focus-visible {
   --bookend-flag-shadow: 0 3px 10px rgba(58, 52, 42, 0.12), 0 1px 2px rgba(58, 52, 42, 0.06);
   --bookend-accent: #8c5a2b;
   --bookend-foot: #bea886;
-  --star-accent: #9c6a1c;
-  --star-tint: rgba(184, 128, 34, 0.10);
-  --star-tint-strong: rgba(184, 128, 34, 0.17);
-  --star-ring: rgba(176, 120, 30, 0.48);
-  --star-glow: rgba(184, 128, 34, 0.20);
+  --star-accent: #a86e14;
+  --star-tint: rgba(188, 130, 28, 0.13);
+  --star-tint-strong: rgba(188, 130, 28, 0.22);
+  --star-ring: rgba(182, 124, 24, 0.76);
+  --star-glow: rgba(192, 134, 30, 0.34);
 }
 
 .theme-ink {
@@ -6395,11 +6395,11 @@ input:focus-visible {
   --bookend-flag-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
   --bookend-accent: #6ba3a8;
   --bookend-foot: #334045;
-  --star-accent: #deb664;
-  --star-tint: rgba(226, 184, 96, 0.10);
-  --star-tint-strong: rgba(226, 184, 96, 0.17);
-  --star-ring: rgba(226, 184, 96, 0.46);
-  --star-glow: rgba(226, 184, 96, 0.20);
+  --star-accent: #ebb954;
+  --star-tint: rgba(236, 190, 92, 0.13);
+  --star-tint-strong: rgba(236, 190, 92, 0.22);
+  --star-ring: rgba(238, 194, 98, 0.76);
+  --star-glow: rgba(238, 194, 98, 0.32);
 }
 
 .theme-dark {
@@ -6418,11 +6418,11 @@ input:focus-visible {
   --bookend-flag-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
   --bookend-accent: #71717a;
   --bookend-foot: #34343c;
-  --star-accent: #e0b865;
-  --star-tint: rgba(228, 186, 98, 0.10);
-  --star-tint-strong: rgba(228, 186, 98, 0.17);
-  --star-ring: rgba(228, 186, 98, 0.46);
-  --star-glow: rgba(228, 186, 98, 0.20);
+  --star-accent: #edc05e;
+  --star-tint: rgba(238, 194, 98, 0.13);
+  --star-tint-strong: rgba(238, 194, 98, 0.22);
+  --star-ring: rgba(240, 198, 104, 0.76);
+  --star-glow: rgba(240, 198, 104, 0.32);
 }
 
 .shelf25d {
@@ -7443,19 +7443,19 @@ input:focus-visible {
   border: 1px solid var(--star-ring);
 }
 
-/* Grid view: subtle warm-gold hairline ring + soft luminous aura + quiet top-left star pip */
+/* Grid view: clear warm-gold rim & luminous resting aura + top-left star pip */
 .book-card.is-starred .book-card__cover {
   box-shadow:
-    0 0 0 1px var(--star-ring),
-    0 8px 20px -6px var(--star-glow),
-    0 2px 6px rgba(0, 0, 0, 0.06);
+    0 0 0 1.5px var(--star-ring),
+    0 0 16px 0 var(--star-glow),
+    0 4px 10px rgba(0, 0, 0, 0.08);
 }
 
 .book-card.is-starred:hover .book-card__cover {
   box-shadow:
-    0 0 0 1px var(--star-accent),
-    0 12px 26px -6px var(--star-glow),
-    0 4px 10px rgba(0, 0, 0, 0.09);
+    0 0 0 1.5px var(--star-accent),
+    0 0 22px 2px var(--star-glow),
+    0 8px 18px rgba(0, 0, 0, 0.11);
 }
 
 .book-card__star-pip {
@@ -7466,11 +7466,11 @@ input:focus-visible {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(20, 20, 24, 0.44);
+  border: 1px solid rgba(244, 210, 132, 0.55);
+  background: rgba(24, 20, 14, 0.58);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: #f4d284;
+  color: #f6d586;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7480,13 +7480,13 @@ input:focus-visible {
 
 .book-card__star-pip:hover {
   transform: scale(1.08);
-  background: rgba(20, 20, 24, 0.66);
+  background: rgba(24, 20, 14, 0.78);
 }
 
-/* Table view: faint warm wash + thin left hairline accent + inline star */
+/* Table view: clear warm wash + 3px left gold accent bar + inline star */
 .shelf-table__row.is-starred {
   background: var(--star-tint);
-  box-shadow: inset 2.5px 0 0 var(--star-accent);
+  box-shadow: inset 3px 0 0 var(--star-accent);
 }
 
 .shelf-table__row.is-starred:hover {
@@ -7505,19 +7505,19 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
-/* 2.5D Spine view: subtle champagne-gold hairline halo & tiny crown star on spine face */
-.shelf25d-spine.is-starred .shelf25d-spine__body {
+/* 2.5D Spine view: collectible gold-foil spine fallback when starred */
+.shelf25d-spine.is-starred:not(.is-faceout) .shelf25d-spine__face {
   box-shadow:
-    0 0 0 1px var(--star-ring),
-    0 0 14px 0 var(--star-glow),
-    0 10px 16px -8px rgba(0, 0, 0, 0.34);
+    0 0 0 1.5px var(--star-ring),
+    0 0 16px 1px var(--star-glow),
+    inset 0 2px 0 rgba(246, 213, 134, 0.65),
+    inset 0 -2px 0 rgba(246, 213, 134, 0.45),
+    0 4px 10px rgba(0, 0, 0, 0.22);
 }
 
-.shelf25d-spine.is-starred:hover .shelf25d-spine__body {
-  box-shadow:
-    0 0 0 1px var(--star-accent),
-    0 0 18px 1px var(--star-glow),
-    0 14px 20px -8px rgba(0, 0, 0, 0.38);
+.shelf25d-spine.is-starred:not(.is-faceout) .shelf25d-spine__band {
+  height: 2px;
+  background: rgba(246, 213, 134, 0.82);
 }
 
 .shelf25d-spine__star {
@@ -7526,9 +7526,9 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #f3cf7a;
-  opacity: 0.92;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.32));
+  color: #f6d586;
+  opacity: 0.96;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
   margin-bottom: -2px;
   flex-shrink: 0;
 }
@@ -7538,6 +7538,200 @@ input:focus-visible {
   vertical-align: -1px;
   margin-right: 4px;
   color: var(--star-accent);
+}
+
+/* 2.5D Face-Out Display (Starred Books) */
+.shelf25d-spine.is-faceout .shelf25d-spine__top-edge {
+  left: 2px;
+  right: 5px;
+  top: -5px;
+  height: 6px;
+}
+
+.shelf25d-faceout {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  border-radius: 3px 4px 2px 2px;
+  z-index: 1;
+  box-shadow:
+    0 0 0 1.5px var(--star-ring),
+    0 0 16px 1px var(--star-glow),
+    0 8px 18px -6px rgba(0, 0, 0, 0.32),
+    0 2px 5px rgba(0, 0, 0, 0.16);
+  transition: box-shadow 180ms var(--ease-out);
+}
+
+.shelf25d-spine.is-faceout:hover .shelf25d-faceout,
+.shelf25d-spine.is-faceout:focus-visible .shelf25d-faceout {
+  box-shadow:
+    0 0 0 1.5px var(--star-accent),
+    0 0 22px 2px var(--star-glow),
+    0 14px 24px -6px rgba(0, 0, 0, 0.36),
+    0 4px 10px rgba(0, 0, 0, 0.2);
+}
+
+.shelf25d-faceout__cover {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-radius: 2px 1.5px 1.5px 2px;
+  overflow: hidden;
+  background: var(--spine-bg);
+}
+
+.shelf25d-faceout__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.shelf25d-faceout__cover .proc-cover {
+  width: 100%;
+  height: 100%;
+}
+
+/* Subtle hardcover left binding crease */
+.shelf25d-faceout__crease {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 11px;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.28) 0%,
+    rgba(255, 255, 255, 0.22) 28%,
+    rgba(0, 0, 0, 0.14) 55%,
+    rgba(255, 255, 255, 0.08) 76%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Right 3D paper-block edge */
+.shelf25d-faceout__pages {
+  width: 4px;
+  flex-shrink: 0;
+  background: var(--shelf-pages-bg);
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 1px,
+      var(--shelf-pages-line) 1px,
+      var(--shelf-pages-line) 1.6px
+    ),
+    var(--shelf-pages-bg);
+  border-left: 1px solid rgba(0, 0, 0, 0.16);
+  border-right: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 0 2px 2px 0;
+}
+
+/* Silk reading bookmark ribbon at top-right of face-out book */
+.shelf25d-faceout__ribbon {
+  position: absolute;
+  top: 0;
+  right: 11px;
+  width: 8px;
+  height: 22px;
+  background: linear-gradient(180deg, #b83b3b 0%, #9b2c2c 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.shelf25d-faceout__star {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(24, 20, 14, 0.56);
+  border: 1px solid rgba(246, 213, 134, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #f6d586;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.shelf25d-faceout__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.32);
+  z-index: 3;
+}
+
+.shelf25d-faceout__progress i {
+  display: block;
+  height: 100%;
+  background: #f4d284;
+}
+
+/* Reposition 3-dot menu button cleanly to top-right on face-out covers */
+.shelf25d-spine.is-faceout .shelf25d-spine__menu-wrap {
+  left: auto;
+  right: 8px;
+  top: 6px;
+  transform: none;
+}
+
+/* Natural Leaning Spine at End of Upright Run */
+.shelf25d-spine.is-leaning .shelf25d-spine__body {
+  transform-origin: bottom left;
+  transform: rotate(var(--lean-deg, -8.5deg));
+}
+
+.shelf25d-spine.is-leaning:hover .shelf25d-spine__body,
+.shelf25d-spine.is-leaning:focus-visible .shelf25d-spine__body,
+.shelf25d-spine.is-leaning.is-menu-open .shelf25d-spine__body {
+  transform: translateY(-10px) rotate(0deg);
+}
+
+.shelf25d-spine.is-leaning:active .shelf25d-spine__body {
+  transform: translateY(-6px) rotate(0deg);
+}
+
+/* Shelf Plank Front Nameplate (Editorial Brass / Parchment Tag) */
+.shelf25d__plank-plate {
+  position: absolute;
+  left: 24px;
+  bottom: -2px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 17px;
+  padding: 0 7px;
+  border-radius: 3px;
+  background: var(--bookend-flag-bg);
+  border: 1px solid var(--bookend-flag-border);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.14);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  pointer-events: none;
+  line-height: 1;
+}
+
+.shelf25d__plank-plate-count {
+  color: var(--text-faint);
+  font-weight: 500;
 }
 
 /* Menu item active star accent */
